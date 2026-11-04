@@ -226,3 +226,15 @@ def test_every_table_is_sortable(tmp_path: Path):
     assert len(re.findall(r"<table\b", chart)) == 3
     assert '<tr class="nochart">' in pages[0].read_text()
     assert 'data-v="7.5"' in pages[0].read_text()
+
+
+def test_side_panel_shows_smc_bias_text(tmp_path: Path):
+    charts = {
+        "charts/aapl.html": ChartSeries(
+            dates=["2026-11-03"], series={k: [1.0] for k in SERIES_KEYS}, smc_bias="BULLISH"
+        )
+    }
+    render_day(_model([_row()]), tmp_path, charts)
+    page = (tmp_path / "charts" / "aapl.html").read_text()
+    assert "smc_structure_bias" in page and "BULLISH" in page
+    assert '"smc_structure_bias": [' not in page

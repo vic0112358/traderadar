@@ -206,7 +206,10 @@ def _render_chart(
         sort=_template("sort.html").template,
         components=_components_html(row),
         timing=_kv_html({"stage": row.phase or "unknown", **row.entry_timing}, "No entry timing."),
-        levels=_kv_html(row.levels, "No levels."),
+        levels=_kv_html(
+            {**row.levels, **({"smc_structure_bias": series.smc_bias} if series.smc_bias else {})},
+            "No levels.",
+        ),
         notice="" if series.dates else "<p><em>No chart data</em></p>",
         payload=_json_script(payload),
     )
@@ -247,7 +250,11 @@ def render_day(
     for row in model.rows:
         if row.chart_path:
             series = charts.get(row.chart_path, ChartSeries())
-            payloads[row.chart_path] = {"dates": series.dates, "series": series.series}
+            payloads[row.chart_path] = {
+                "dates": series.dates,
+                "series": series.series,
+                "smc_bias": series.smc_bias,
+            }
     data = {**asdict(model), "charts": payloads}
 
     html = _template("day.html").substitute(

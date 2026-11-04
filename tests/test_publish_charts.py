@@ -41,3 +41,39 @@ def test_warmup_values_become_gaps():
     assert result.series["ema200"] == [None, 101.5]
     assert result.series["close"] == [10.0, 11.0]
     assert result.series["rsi14"] == [None, None]
+
+
+def test_level_object_yields_price_and_gap_when_absent():
+    from datetime import date
+
+    from traderadar.publish.charts import SERIES_KEYS, build_series
+
+    snaps = [
+        (
+            date(2026, 11, 2),
+            {"values": {"pwh": {"status": "READY", "value": {"price": 123.5, "kind": "x"}}}},
+        ),
+        (date(2026, 11, 3), {"values": {"pwh": {"status": "MISSING", "value": None}}}),
+    ]
+    series = build_series(snaps)
+    assert series.series["pwh"] == [123.5, None]
+    assert "smc_structure_bias" not in SERIES_KEYS
+
+
+def test_smc_bias_kept_as_text_not_plotted():
+    from datetime import date
+
+    from traderadar.publish.charts import build_series
+
+    snaps = [
+        (
+            date(2026, 11, 2),
+            {"values": {"smc_structure_bias": {"status": "READY", "value": "BULLISH"}}},
+        ),
+        (
+            date(2026, 11, 3),
+            {"values": {"smc_structure_bias": {"status": "READY", "value": "BEARISH"}}},
+        ),
+    ]
+    series = build_series(snaps)
+    assert series.smc_bias == "BEARISH"

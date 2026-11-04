@@ -32,7 +32,6 @@ SERIES_GROUPS: dict[str, tuple[str, ...]] = {
         "pwl",
         "pmh",
         "pml",
-        "smc_structure_bias",
     ),
     "Entry timing": (
         "ema20_entry_timing",
@@ -42,6 +41,16 @@ SERIES_GROUPS: dict[str, tuple[str, ...]] = {
         "breakout20_entry_timing",
     ),
 }
+LEVEL_KEYS = (
+    "nearest_support",
+    "nearest_resistance",
+    "prior_swing_high",
+    "pwh",
+    "pwl",
+    "pmh",
+    "pml",
+)
+SMC_BIAS_KEY = "smc_structure_bias"  # text label, shown in the side panel, never plotted
 DEFAULT_VISIBLE_GROUPS = ("Trend", "Bollinger", "Momentum")
 SERIES_KEYS: tuple[str, ...] = tuple(key for keys in SERIES_GROUPS.values() for key in keys)
 
@@ -50,6 +59,7 @@ SERIES_KEYS: tuple[str, ...] = tuple(key for keys in SERIES_GROUPS.values() for 
 class ChartSeries:
     dates: list[str] = field(default_factory=list)
     series: dict[str, list[float | None]] = field(default_factory=dict)
+    smc_bias: str | None = None
 
 
 def window_start(end: date, months: int = 6) -> date:
@@ -65,10 +75,12 @@ def chart_filename(symbol: str, setup: str) -> str:
     return f"{slug}.html"
 
 
-def _numeric(entry: Any) -> float | None:
+def _numeric(entry: Any, key: str = "") -> float | None:
     if not isinstance(entry, dict) or entry.get("status") != "READY":
         return None
     value = entry.get("value")
+    if key in LEVEL_KEYS and isinstance(value, dict):
+        value = value.get("price")  # level features store an object with a price field
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return float(value)
@@ -83,8 +95,12 @@ def build_series(snapshots: list[tuple[date, dict[str, Any]]]) -> ChartSeries:
     )
     for _, payload in ordered:
         values = payload.get("values") or {}
+        bias = values.get(SMC_BIAS_KEY)
+        if isinstance(bias, dict) and bias.get("status") == "READY":
+            if isinstance(bias.get("value"), str):
+                result.smc_bias = bias["value"]  # latest READY label wins
         for key in SERIES_KEYS:
-            result.series[key].append(_numeric(values.get(key)))
+            result.series[key].append(_numeric(values.get(key), key))
     return result
 
 
