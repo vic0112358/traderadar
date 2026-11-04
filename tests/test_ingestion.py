@@ -71,16 +71,20 @@ def service():
 def test_partial_failure_retries_only_failed_symbol_and_retains_success(service):
     svc, sessions, calls = service
     result = svc.sync()
-    assert [item["symbol"] for item in result["synced"]] == ["AAA"]
+    assert {item["symbol"] for item in result["synced"]} == {"AAA"}
     assert result["failed"] == {"BAD": "temporary outage"}
-    assert len(calls) == 3
+    assert len(calls) == 4
     assert calls[1][0] == ["BAD"]
     with sessions() as session:
         assert len(list(session.scalars(select(DailyPrice)))) == 1
-        assert [log.state for log in session.scalars(select(RefreshLog))] == ["success", "failed"]
+        assert [log.state for log in session.scalars(select(RefreshLog))] == [
+            "success",
+            "failed",
+            "success",
+        ]
     svc.sync()
     assert calls[-1][0] == ["BAD"]
-    assert not any("AAA" in call[0] for call in calls[3:])
+    assert not any("AAA" in call[0] for call in calls[4:])
 
 
 def test_cooldown_reconciliation_and_unfinished_bar_filter(service):
@@ -88,7 +92,7 @@ def test_cooldown_reconciliation_and_unfinished_bar_filter(service):
     first = svc.sync(["AAA"])
     assert first["synced"][0]["full_refresh"]
     assert svc.sync(["AAA"])["skipped"] == ["AAA"]
-    assert len(calls) == 1
+    assert len(calls) == 2
     assert svc.sync(["AAA"], reconcile=True)["synced"]
     svc.clock = lambda: NOW + timedelta(hours=2)
     svc.sync(["AAA"])
@@ -227,8 +231,8 @@ def test_eligibility_thresholds_configurable(service):
     assert set(svc.cache_status(["AAA"])["symbols"][0]["eligibility_reasons"]) == {
         "price",
         "volume",
-        "insufficient_history",
     }
+    assert svc.cache_status(["AAA"])["symbols"][0]["history_readiness"]["status"] == "INCOMPLETE"
 
 
 def test_old_cached_gap_bypasses_ttl_and_expands_overlap_for_immediate_repair(service):

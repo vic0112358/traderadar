@@ -49,6 +49,7 @@ def test_upgrade_is_idempotent_and_preserves_rows(tmp_path: Path) -> None:
             "universe_membership",
             "universe_membership_events",
             "refresh_log",
+            "eligibility_assessments",
         } == set(inspect(engine).get_table_names())
         with session_scope(engine) as session:
             assert session.query(Security).one().symbol == "AAPL"

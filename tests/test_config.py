@@ -107,3 +107,10 @@ def test_external_config_is_rejected_before_reading(
     with pytest.raises(ConfigurationError, match="config_path"):
         load_settings(config, project_root=project, environ={})
     assert not list(project.iterdir())
+
+
+def test_recent_extension_cannot_shrink_window(tmp_path: Path) -> None:
+    config = tmp_path / "bad.yaml"
+    config.write_text("recent_window_days: 180\nrecent_extension_days: 90\n")
+    with pytest.raises(ConfigurationError):
+        load_settings(config, project_root=tmp_path, environ={})

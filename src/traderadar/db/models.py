@@ -139,10 +139,12 @@ class PriceRevision(Base):
 
 class RefreshLog(Base):
     __tablename__ = "refresh_log"
+    __table_args__ = (CheckConstraint("stage IN ('recent', 'deep')"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     security_id: Mapped[int] = mapped_column(ForeignKey("securities.id"), index=True)
     provider: Mapped[str] = mapped_column(String)
     state: Mapped[str] = mapped_column(String)
+    stage: Mapped[str] = mapped_column(String, default="deep", server_default="deep")
     requested_start: Mapped[date | None] = mapped_column(Date)
     requested_end: Mapped[date | None] = mapped_column(Date)
     fetched_at: Mapped[str] = mapped_column(String)
@@ -159,3 +161,27 @@ class UniverseMembershipEvent(Base):
     source: Mapped[str] = mapped_column(String)
     active: Mapped[bool] = mapped_column(Boolean)
     observed_at: Mapped[str] = mapped_column(String)
+
+
+class EligibilityAssessment(Base):
+    """Immutable basic-eligibility snapshots, deduplicated by inputs and rules."""
+
+    __tablename__ = "eligibility_assessments"
+    __table_args__ = (
+        UniqueConstraint("security_id", "provider", "fingerprint"),
+        CheckConstraint("status IN ('PASS', 'FAIL', 'UNKNOWN')"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    security_id: Mapped[int] = mapped_column(ForeignKey("securities.id"), index=True)
+    provider: Mapped[str] = mapped_column(String)
+    expected_session: Mapped[date] = mapped_column(Date)
+    version: Mapped[str] = mapped_column(String)
+    fingerprint: Mapped[str] = mapped_column(String)
+    status: Mapped[str] = mapped_column(String)
+    reasons: Mapped[list[str]] = mapped_column(JSON)
+    warnings: Mapped[list[str]] = mapped_column(JSON)
+    assessed_at: Mapped[str] = mapped_column(String)
+
+    @validates("assessed_at")
+    def validate_timestamp(self, _key: str, value: str) -> str:
+        return serialize_timestamp(datetime.fromisoformat(value))

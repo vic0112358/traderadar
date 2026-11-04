@@ -58,7 +58,10 @@ These flat YAML keys also support `TRADERADAR_<UPPERCASE_KEY>` overrides:
 
 | Key | Default | Purpose |
 |---|---:|---|
-| `bootstrap_years` | 2 | Initial/reconciliation history (minimum 2) |
+| `bootstrap_years` | 2 | Deep history for PASS/explicitly overridden symbols (minimum 2) |
+| `recent_window_days` | 90 | Initial recent calendar-day window (45–365) |
+| `recent_extension_days` | 180 | Maximum recent extension (45–730; at least initial window) |
+| `min_history_sessions` | 250 | Readiness minimum completed sessions (30–1000), separate from basic checks |
 | `batch_size` | 50 | Symbols grouped per request (maximum 200) |
 | `overlap_days` | 10 | Calendar-day overlap for incremental corrections |
 | `retry_attempts` | 3 | Bounded attempts per failed request/symbol |
@@ -69,8 +72,16 @@ These flat YAML keys also support `TRADERADAR_<UPPERCASE_KEY>` overrides:
 Live commands require `db upgrade` before using an older database. Partial sync
 failures return exit code 1 with successful symbols retained in the summary.
 
-Eligibility settings (do not restrict downloads): `min_price` defaults to 10,
-`min_average_volume` to 1000000 (30-session average), `min_history_sessions` to
-30 (minimum 30), and `exclude_leveraged_inverse_etfs` to true. Unknown ETF leverage
-classification is explicit; when exclusion is enabled it cannot be treated as
-confirmed unleveraged. The same `TRADERADAR_` environment convention applies.
+Basic eligibility controls normal deep downloads; recent coverage remains broad.
+`min_price` defaults to 10 and `min_average_volume` to 1000000, using the last 30
+completed exchange sessions. `exclude_leveraged_inverse_etfs` defaults to true:
+confirmed leveraged/inverse ETFs fail, while unknown classification adds a warning
+and permits PASS when the price, volume and recent-data checks pass.
+`min_history_sessions` controls history readiness independently and does not
+raise the basic 30-session requirement. The same `TRADERADAR_` environment
+convention applies.
+
+`data sync --deep --symbol SYMBOL` forces deep history for selected symbols,
+bypassing basic eligibility; `--deep` without selection is rejected.
+`--reconcile` rechecks deep history only for PASS or explicitly overridden symbols.
+Refresh TTL, failure retry and reconciliation decisions are stage-aware.

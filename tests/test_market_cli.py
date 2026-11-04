@@ -72,3 +72,32 @@ def test_real_cache_status_never_calls_network(
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["symbols"] == []
     assert not (tmp_path / ".traderadar/yfinance-cache").exists()
+
+
+def test_forced_deep_requires_selected_symbols(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(app, ["--format", "json", "data", "sync", "--deep"])
+    assert result.exit_code == 2
+    assert "--symbol" in json.loads(result.stdout)["error"]
+    assert not list(tmp_path.iterdir())
+
+
+def test_forced_deep_passed_to_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    class Service:
+        def sync(self, **kwargs: Any) -> dict[str, Any]:
+            assert kwargs == {"symbols": ["SPY"], "reconcile": False, "force_deep": True}
+            return {"failed": {}, "synced": []}
+
+    class Engine:
+        def dispose(self) -> None:
+            pass
+
+    monkeypatch.setattr("traderadar.cli._market_service", lambda settings: (Service(), Engine()))
+    result = CliRunner().invoke(
+        app, ["--format", "json", "data", "sync", "--symbol", "SPY", "--deep"]
+    )
+    assert result.exit_code == 0, result.output

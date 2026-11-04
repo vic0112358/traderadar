@@ -174,6 +174,8 @@ def _market_service(settings: Settings) -> tuple[Any, Any]:
         min_price=settings.min_price,
         min_average_volume=settings.min_average_volume,
         min_history_sessions=settings.min_history_sessions,
+        recent_window_days=settings.recent_window_days,
+        recent_extension_days=settings.recent_extension_days,
         exclude_leveraged_inverse_etfs=settings.exclude_leveraged_inverse_etfs,
     )
     return service, engine
@@ -184,6 +186,7 @@ def _market_command(
     operation: str,
     symbols: list[str] | None = None,
     reconcile: bool = False,
+    force_deep: bool = False,
 ) -> None:
     options: Options = ctx.obj
     engine = None
@@ -192,7 +195,10 @@ def _market_command(
         if operation == "universe":
             result = service.update_universe()
         elif operation == "sync":
-            result = service.sync(symbols=symbols, reconcile=reconcile)
+            kwargs: dict[str, Any] = {"symbols": symbols, "reconcile": reconcile}
+            if force_deep:
+                kwargs["force_deep"] = True
+            result = service.sync(**kwargs)
         else:
             result = service.cache_status(symbols=symbols)
         _emit(options, result)
@@ -216,9 +222,12 @@ def data_sync(
     ctx: typer.Context,
     symbol: list[str] | None = typer.Option(None, "--symbol", help="Repeat to select symbols."),
     reconcile: bool = typer.Option(False, "--reconcile", help="Recheck full bootstrap history."),
+    deep: bool = typer.Option(False, "--deep", help="Force deep history for selected symbols."),
 ) -> None:
     """Download completed daily bars with incremental caching and per-symbol recovery."""
-    _market_command(ctx, "sync", symbol, reconcile)
+    if deep and not symbol:
+        _fail(ctx.obj, ConfigurationError("--deep requires at least one --symbol"))
+    _market_command(ctx, "sync", symbol, reconcile, deep)
 
 
 @cache_app.command("status")

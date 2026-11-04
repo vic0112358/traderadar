@@ -27,7 +27,8 @@ Timestamp serialization accepts timezone-aware instants, converts to
 ordering. Database timestamps are text because SQLite does not preserve timezone
 offsets through a native datetime type.
 
-No market, feature, strategy, option, watch, or paper-trade tables exist yet.
+Milestone 1 alone has no market tables; Milestone 2 adds the cache described below.
+Feature, strategy, option, watch, and paper-trade tables remain deferred.
 Future observations must retain source, market-as-of, collection and knowledge
 timestamps, calculation/configuration versions, correction provenance, and
 explicit missing/stale states. Recommendation evidence is immutable. Policy-exit
@@ -53,3 +54,22 @@ Migration `0002_market_data` preserves existing security IDs and adds:
 Nasdaq directory tickers are not stable provider IDs. Public snapshots do not
 reconstruct a historical universe before collection begins. Revisions describe
 when TradeRadar learned corrected values; they do not imply historical knowledge.
+
+## Staged ingestion persistence
+
+Migration `0003_staged_ingestion` preserves existing security IDs and price
+observations, including previously downloaded AAPL/SPY history. It adds a stage
+to `refresh_log` so recent and deep requests have independent freshness, failures,
+retry cooldowns and reconciliation state. Existing logs default to deep.
+
+`eligibility_assessments` retains provider/security, rule version, input/rule
+fingerprint, PASS/FAIL/UNKNOWN status, reasons, warnings, assessment timestamp
+and expected completed session. Identical facts, rules and expected session do
+not produce duplicate assessments. Sync writes these records; cache status is
+read-only and computes current labels.
+
+Basic eligibility is separate from nested history readiness, which reports
+completed bars, coverage bounds, gaps, freshness, deep request attempts/successes
+and the configured history minimum. Existing deeper observations remain retained
+even when basic eligibility fails or is unknown. All timestamps retain the New
+York ISO-offset convention above.

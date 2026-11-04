@@ -4,10 +4,10 @@ import os
 from collections.abc import Mapping
 from importlib.resources import files
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from traderadar.errors import ConfigurationError
 
@@ -28,8 +28,16 @@ class Settings(BaseModel):
     refresh_ttl_seconds: int = Field(default=3600, ge=0, le=86400)
     min_price: float = Field(default=10, ge=0, allow_inf_nan=False)
     min_average_volume: int = Field(default=1_000_000, ge=0)
-    min_history_sessions: int = Field(default=30, ge=30, le=1000)
+    min_history_sessions: int = Field(default=250, ge=30, le=1000)
+    recent_window_days: int = Field(default=90, ge=45, le=365)
+    recent_extension_days: int = Field(default=180, ge=45, le=730)
     exclude_leveraged_inverse_etfs: bool = True
+
+    @model_validator(mode="after")
+    def check_recent_window(self) -> Self:
+        if self.recent_extension_days < self.recent_window_days:
+            raise ValueError("recent_extension_days must be >= recent_window_days")
+        return self
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:
@@ -86,6 +94,8 @@ def load_settings(
         "min_price",
         "min_average_volume",
         "min_history_sessions",
+        "recent_window_days",
+        "recent_extension_days",
         "exclude_leveraged_inverse_etfs",
     ):
         if (value := env.get(f"TRADERADAR_{key.upper()}")) is not None:

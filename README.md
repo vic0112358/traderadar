@@ -59,10 +59,18 @@ uv run traderadar db upgrade
 uv run traderadar universe update
 uv run traderadar data sync
 uv run traderadar data sync --symbol AAPL --symbol SPY
+uv run traderadar data sync --deep --symbol AAPL
 uv run traderadar --format json cache status
 ```
 
-See [ingestion and cache behavior](docs/ingestion.md). The first broad sync can
-require substantial time and provider requests. Repeated runs use cached state,
-and failures remain visible rather than replacing history with missing values.
+Normal sync refreshes recent coverage for the broad universe (90 calendar days,
+extending to 180 when needed), then requests two-year history for securities
+passing basic eligibility. Unknown ETF classification adds a warning and does
+not block an otherwise passing security. Cache status reports basic eligibility
+separately from history readiness (250 completed sessions by default).
+`--deep` requires explicit `--symbol` selection and bypasses eligibility.
+
+See [ingestion and cache behavior](docs/ingestion.md). Repeated runs reuse cached
+state and stage-specific refresh logs; failures remain visible and existing
+history is retained.
 Robinhood option observations and scheduling remain deferred.

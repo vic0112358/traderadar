@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from traderadar.db.models import (
     DailyPrice,
+    EligibilityAssessment,
     PriceRevision,
     ProviderIdentifier,
     RefreshLog,
@@ -385,12 +386,14 @@ def log_refresh(
     requested_end: date | None = None,
     error: str | None = None,
     summary: BarSummary | None = None,
+    stage: str = "deep",
 ) -> RefreshLog:
     summary = summary or BarSummary()
     row = RefreshLog(
         security_id=security_id,
         provider=provider,
         state=state,
+        stage=stage,
         fetched_at=_timestamp(fetched_at),
         requested_start=requested_start,
         requested_end=requested_end,
@@ -404,25 +407,64 @@ def log_refresh(
     return row
 
 
-def get_last_refresh(session: Session, security_id: int, provider: str) -> RefreshLog | None:
-    return session.scalar(
-        select(RefreshLog)
-        .where(RefreshLog.security_id == security_id, RefreshLog.provider == provider)
-        .order_by(RefreshLog.id.desc())
-        .limit(1)
+def get_last_refresh(
+    session: Session, security_id: int, provider: str, stage: str | None = None
+) -> RefreshLog | None:
+    query = select(RefreshLog).where(
+        RefreshLog.security_id == security_id, RefreshLog.provider == provider
     )
+    if stage is not None:
+        query = query.where(RefreshLog.stage == stage)
+    return session.scalar(query.order_by(RefreshLog.id.desc()).limit(1))
 
 
 def get_last_successful_refresh(
-    session: Session, security_id: int, provider: str
+    session: Session, security_id: int, provider: str, stage: str | None = None
 ) -> RefreshLog | None:
-    return session.scalar(
-        select(RefreshLog)
-        .where(
-            RefreshLog.security_id == security_id,
-            RefreshLog.provider == provider,
-            RefreshLog.state == "success",
-        )
-        .order_by(RefreshLog.id.desc())
-        .limit(1)
+    query = select(RefreshLog).where(
+        RefreshLog.security_id == security_id,
+        RefreshLog.provider == provider,
+        RefreshLog.state == "success",
     )
+    if stage is not None:
+        query = query.where(RefreshLog.stage == stage)
+    return session.scalar(query.order_by(RefreshLog.id.desc()).limit(1))
+
+
+def save_eligibility_assessment(
+    session: Session,
+    security_id: int,
+    provider: str,
+    *,
+    version: str,
+    fingerprint: str,
+    status: str,
+    reasons: list[str],
+    warnings: list[str],
+    assessed_at: datetime | str,
+    expected_session: date,
+) -> EligibilityAssessment:
+    """Retain history without rewriting identical input/rule/session snapshots."""
+    existing = session.scalar(
+        select(EligibilityAssessment).where(
+            EligibilityAssessment.security_id == security_id,
+            EligibilityAssessment.provider == provider,
+            EligibilityAssessment.fingerprint == fingerprint,
+        )
+    )
+    if existing is not None:
+        return existing
+    row = EligibilityAssessment(
+        security_id=security_id,
+        provider=provider,
+        version=version,
+        fingerprint=fingerprint,
+        status=status,
+        reasons=list(reasons),
+        warnings=list(warnings),
+        assessed_at=_timestamp(assessed_at),
+        expected_session=expected_session,
+    )
+    session.add(row)
+    session.flush()
+    return row

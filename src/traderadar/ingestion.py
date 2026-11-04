@@ -1,5 +1,7 @@
 """Injected, transactional orchestration of the broad daily-price cache."""
 
+import hashlib
+import json
 from collections import Counter
 from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
@@ -35,7 +37,9 @@ class IngestionService:
         refresh_ttl_seconds: int = 3600,
         min_price: float = 10,
         min_average_volume: int = 1_000_000,
-        min_history_sessions: int = 30,
+        min_history_sessions: int = 250,
+        recent_window_days: int = 90,
+        recent_extension_days: int = 180,
         exclude_leveraged_inverse_etfs: bool = True,
     ) -> None:
         if (
@@ -53,6 +57,10 @@ class IngestionService:
         self.backoff, self.reconciliation_days = retry_backoff_seconds, reconciliation_days
         if min_price < 0 or min_average_volume < 0 or min_history_sessions < 1:
             raise ValueError("Eligibility thresholds must be nonnegative and history positive")
+        if recent_window_days < 1 or recent_extension_days < recent_window_days:
+            raise ValueError("Recent extension must be at least the positive recent window")
+        self.recent_window_days = recent_window_days
+        self.recent_extension_days = recent_extension_days
         self.min_price = min_price
         self.min_average_volume = min_average_volume
         self.min_history_sessions = min_history_sessions
@@ -117,8 +125,13 @@ class IngestionService:
             )
         )
 
-    def sync(
-        self, symbols: Iterable[str] | None = None, *, reconcile: bool = False
+    def _sync_stage(
+        self,
+        symbols: Iterable[str] | None = None,
+        *,
+        reconcile: bool = False,
+        stage: str = "deep",
+        window_days: int | None = None,
     ) -> dict[str, Any]:
         now = self._now()
         expected = self.calendar.latest_completed_session(now)
@@ -126,6 +139,8 @@ class IngestionService:
             bootstrap = expected.replace(year=expected.year - self.bootstrap_years)
         except ValueError:  # Leap day.
             bootstrap = expected.replace(year=expected.year - self.bootstrap_years, day=28)
+        if window_days is not None:
+            bootstrap = expected - timedelta(days=window_days)
         plans: dict[date, list[tuple[int, str, bool]]] = {}
         result: dict[str, Any] = {
             "expected_session": expected.isoformat(),
@@ -145,14 +160,17 @@ class IngestionService:
                 cached_dates = {
                     bar.date
                     for bar in store.get_cached_bars(session, security.id, self.provider)
-                    if bar.date <= expected
+                    if bootstrap <= bar.date <= expected
                 }
                 gaps = (
                     set(self.calendar.sessions(min(cached_dates), expected)) - cached_dates
                     if cached_dates
                     else set()
                 )
-                logs = self._logs(session, security.id)
+                all_logs = self._logs(session, security.id)
+                logs = [log for log in all_logs if log.stage == stage]
+                if stage == "recent" and not logs and len(cached_dates) >= 30:
+                    logs = [log for log in all_logs if log.stage == "deep"]
                 last = logs[0] if logs else None
                 successful = [log for log in logs if log.state == "success"]
                 full = next(
@@ -217,8 +235,14 @@ class IngestionService:
                                     session, security_id, bars, self.provider, now
                                 )
                                 cached = store.get_cached_bars(session, security_id, self.provider)
-                                dates = {bar.date for bar in cached if bar.date <= expected}
-                                missing = set(self.calendar.sessions(min(dates), expected)) - dates
+                                dates = {
+                                    bar.date for bar in cached if bootstrap <= bar.date <= expected
+                                }
+                                missing = (
+                                    (set(self.calendar.sessions(min(dates), expected)) - dates)
+                                    if dates
+                                    else {expected}
+                                )
                                 if missing:
                                     incomplete = (
                                         f"Incomplete coverage: {len(missing)} missing sessions"
@@ -233,11 +257,17 @@ class IngestionService:
                                     requested_end=end,
                                     summary=summary,
                                     error=incomplete,
+                                    stage=stage,
                                 )
                             if incomplete:
                                 raise ValueError(incomplete)
                             result["synced"].append(
-                                {"symbol": symbol, "full_refresh": full_refresh, **asdict(summary)}
+                                {
+                                    "symbol": symbol,
+                                    "stage": stage,
+                                    "full_refresh": full_refresh,
+                                    **asdict(summary),
+                                }
                             )
                         except Exception as exc:
                             failures.append((security_id, symbol, full_refresh))
@@ -253,12 +283,137 @@ class IngestionService:
                                         requested_start=start,
                                         requested_end=end,
                                         error=str(exc),
+                                        stage=stage,
                                     )
                     pending = failures
                     if not pending:
                         break
                     if attempt + 1 < self.retry_attempts:
                         self.sleep(self.backoff * 2**attempt)
+        return result
+
+    def _assess(
+        self, security: Any, bars: list[Any], membership: Any, expected: date, now: datetime
+    ) -> dict[str, Any]:
+        required = self.calendar.sessions(expected - timedelta(days=180), expected)[-30:]
+        by_date = {bar.date: bar for bar in bars if bar.date <= expected}
+        recent = [by_date[day] for day in required if day in by_date]
+        reasons: list[str] = []
+        warnings: list[str] = []
+        failures: list[str] = []
+        if security.asset_type not in {"STOCK", "ETF"}:
+            reasons.append("unknown_asset_type")
+        if len(required) < 30 or len(recent) != 30:
+            reasons.append("insufficient_history")
+        latest = by_date.get(expected)
+        if latest is not None and latest.close <= self.min_price:
+            failures.append("price")
+        average = sum(bar.volume for bar in recent) / 30 if len(recent) == 30 else None
+        if average is not None and average <= self.min_average_volume:
+            failures.append("volume")
+        if security.asset_type == "ETF" and self.exclude_leveraged_inverse_etfs:
+            if membership is not None and (membership.leveraged or membership.inverse):
+                failures.append("leveraged_or_inverse_etf")
+            elif membership is None or membership.leveraged is None or membership.inverse is None:
+                warnings.append("unknown_etf_leverage_inverse")
+        facts = {
+            "version": "1",
+            "expected_session": expected.isoformat(),
+            "asset_type": security.asset_type,
+            "listing_status": security.listing_status,
+            "leveraged": membership.leveraged if membership else None,
+            "inverse": membership.inverse if membership else None,
+            "recent": [
+                (day.isoformat(), by_date[day].close, by_date[day].volume)
+                if day in by_date
+                else (day.isoformat(), None, None)
+                for day in required
+            ],
+            "rules": [
+                self.min_price,
+                self.min_average_volume,
+                self.exclude_leveraged_inverse_etfs,
+                30,
+            ],
+        }
+        return {
+            "version": "1",
+            "fingerprint": hashlib.sha256(
+                json.dumps(facts, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest(),
+            "status": "FAIL" if failures else "UNKNOWN" if reasons else "PASS",
+            "reasons": failures + reasons,
+            "warnings": warnings,
+            "assessed_at": now.isoformat(),
+            "expected_session": expected.isoformat(),
+            "latest_close": latest.close if latest else None,
+            "average_volume": average,
+        }
+
+    def sync(
+        self,
+        symbols: Iterable[str] | None = None,
+        *,
+        reconcile: bool = False,
+        force_deep: bool = False,
+    ) -> dict[str, Any]:
+        selected = list(symbols) if symbols is not None else None
+        if force_deep and not selected:
+            raise ValueError("Forced deep sync requires explicit symbol selection")
+        result = self._sync_stage(
+            selected, stage="recent", window_days=self.recent_window_days, reconcile=reconcile
+        )
+        rows = self.cache_status(selected)["symbols"]
+        extend = [
+            row["symbol"]
+            for row in rows
+            if "insufficient_history" in row["basic_eligibility"]["reasons"]
+            and row["symbol"] not in result["failed"]
+            and any(item["symbol"] == row["symbol"] for item in result["synced"])
+        ]
+        if extend and self.recent_extension_days > self.recent_window_days:
+            extension = self._sync_stage(
+                extend, stage="recent", window_days=self.recent_extension_days
+            )
+            result["synced"].extend(extension["synced"])
+            result["failed"].update(extension["failed"])
+        rows = self.cache_status(selected)["symbols"]
+        passing = [
+            row["symbol"]
+            for row in rows
+            if (force_deep or row["basic_eligibility"]["status"] == "PASS")
+            and (force_deep or row["symbol"] not in result["failed"])
+        ]
+        if passing:
+            deep = self._sync_stage(passing, stage="deep", reconcile=reconcile)
+            result["synced"].extend(deep["synced"])
+            for item in deep["synced"]:
+                result["failed"].pop(item["symbol"], None)
+            result["failed"].update(deep["failed"])
+            result["skipped"].extend(deep["skipped"])
+        rows = self.cache_status(selected)["symbols"]
+        with self.sessions() as session:
+            for row in rows:
+                assessment = row["basic_eligibility"]
+                store.save_eligibility_assessment(
+                    session,
+                    row["security_id"],
+                    self.provider,
+                    **{
+                        key: assessment[key]
+                        for key in (
+                            "version",
+                            "fingerprint",
+                            "status",
+                            "reasons",
+                            "warnings",
+                            "assessed_at",
+                        )
+                    },
+                    expected_session=date.fromisoformat(assessment["expected_session"]),
+                )
+        synced = {item["symbol"] for item in result["synced"]}
+        result["skipped"] = sorted(set(result["skipped"]) - synced - set(result["failed"]))
         return result
 
     def cache_status(self, symbols: Iterable[str] | None = None) -> dict[str, Any]:
@@ -269,7 +424,7 @@ class IngestionService:
                 bars = store.get_cached_bars(session, security.id, self.provider)
                 logs = self._logs(session, security.id)
                 successes = [log for log in logs if log.state == "success"]
-                dates = {bar.date for bar in bars}
+                dates = {bar.date for bar in bars if bar.date <= expected}
                 latest = max(dates) if dates else None
                 gaps = (
                     [
@@ -280,36 +435,32 @@ class IngestionService:
                     if dates
                     else []
                 )
-                recent = sorted(bars, key=lambda bar: bar.date)[-30:]
                 membership = session.scalar(
                     select(UniverseMembership).where(
                         UniverseMembership.security_id == security.id,
                         UniverseMembership.active.is_(True),
                     )
                 )
-                reasons = []
-                if len(bars) < self.min_history_sessions or len(recent) < 30:
-                    reasons.append("insufficient_history")
-                if recent and recent[-1].close <= self.min_price:
-                    reasons.append("price")
-                if (
-                    len(recent) == 30
-                    and sum(bar.volume for bar in recent) / 30 <= self.min_average_volume
-                ):
-                    reasons.append("volume")
-                if latest != expected or gaps:
-                    reasons.append("stale_or_gapped_history")
-                if security.asset_type == "UNKNOWN":
-                    reasons.append("unknown_asset_type")
-                if security.asset_type == "ETF" and self.exclude_leveraged_inverse_etfs:
-                    if (
-                        membership is None
-                        or membership.leveraged is None
-                        or membership.inverse is None
-                    ):
-                        reasons.append("unknown_etf_leverage_inverse")
-                    elif membership.leveraged or membership.inverse:
-                        reasons.append("leveraged_or_inverse_etf")
+                basic = self._assess(security, bars, membership, expected, self._now())
+                deep_logs = [log for log in logs if log.stage == "deep"]
+                completed = [bar for bar in bars if bar.date <= expected]
+                readiness = {
+                    "status": "MISSING"
+                    if not completed
+                    else "STALE"
+                    if latest != expected
+                    else "INCOMPLETE"
+                    if gaps or len(completed) < self.min_history_sessions
+                    else "READY",
+                    "completed_bar_count": len(completed),
+                    "coverage_start": min(dates).isoformat() if dates else None,
+                    "coverage_end": latest.isoformat() if latest else None,
+                    "gaps": gaps,
+                    "fresh": latest == expected,
+                    "deep_request_attempted": bool(deep_logs),
+                    "deep_request_successful": any(log.state == "success" for log in deep_logs),
+                    "minimum_history_sessions": self.min_history_sessions,
+                }
                 rows.append(
                     {
                         "symbol": security.symbol,
@@ -329,8 +480,10 @@ class IngestionService:
                             ),
                             default=None,
                         ),
-                        "eligible": not reasons,
-                        "eligibility_reasons": reasons,
+                        "basic_eligibility": basic,
+                        "history_readiness": readiness,
+                        "eligible": basic["status"] == "PASS",
+                        "eligibility_reasons": basic["reasons"],
                     }
                 )
         return {
