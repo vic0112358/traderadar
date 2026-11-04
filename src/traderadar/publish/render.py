@@ -1,5 +1,6 @@
 """Render the static site: day table, per-row chart pages, data.json and root index."""
 
+import colorsys
 import json
 import shutil
 from dataclasses import asdict
@@ -8,13 +9,53 @@ from pathlib import Path
 from string import Template
 
 from traderadar.publish import ASSET_DIR
-from traderadar.publish.charts import DEFAULT_VISIBLE_GROUPS, SERIES_GROUPS, ChartSeries
+from traderadar.publish.charts import (
+    DEFAULT_VISIBLE_GROUPS,
+    SERIES_GROUPS,
+    SERIES_KEYS,
+    ChartSeries,
+)
 from traderadar.publish.model import DISCLAIMER, DayModel, DayRow
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 LIBRARY = "lightweight-charts.standalone.production.js"
 # Groups drawn on the price scale; the rest get their own overlay scale in the page script.
-PRICE_SCALE_GROUPS = ("Trend", "Bollinger", "Levels and SMC")
+PRICE_SCALE_GROUPS = ("Trend", "Bollinger", "Levels and SMC")  # drawn on the price scale
+
+
+def _palette() -> dict[str, str]:
+    """One fixed color per series key (golden-angle hues, stable across pages)."""
+    colors = {}
+    for i, key in enumerate(SERIES_KEYS):
+        r, g, b = colorsys.hls_to_rgb((i * 0.61803398875) % 1.0, 0.45 + 0.08 * (i % 2), 0.7)
+        colors[key] = f"#{round(r * 255):02x}{round(g * 255):02x}{round(b * 255):02x}"
+    return colors
+
+
+COLORS = _palette()
+CANDLE_UP, CANDLE_DOWN = "#26a69a", "#ef5350"
+
+
+def _layout() -> dict[str, dict]:
+    """Pane per key: 0 price, 1 volume/risk, 2 RSI, 3 MACD. Non-price scales overlay."""
+    layout: dict[str, dict] = {}
+    for gi, (group, keys) in enumerate(SERIES_GROUPS.items()):
+        for key in keys:
+            if group == "Price and volume":
+                continue
+            entry: dict = {"pane": 0, "scale": None, "hist": False}
+            if group not in PRICE_SCALE_GROUPS:
+                entry["scale"] = f"g{gi}"
+            if group == "Risk and volume":
+                entry["pane"] = 1
+            elif key == "rsi14":
+                entry.update(pane=2, scale=None)
+            elif key.startswith("stochrsi"):
+                entry.update(pane=2, scale="stoch")
+            elif key.startswith("macd"):
+                entry.update(pane=3, scale=None, hist=key == "macd_histogram")
+            layout[key] = entry
+    return layout
 
 
 def _template(name: str) -> Template:
@@ -49,19 +90,26 @@ def _row_html(row: DayRow, prefix: str = "") -> str:
         escape(score),
         escape(row.watch_state or ""),
     ]
-    return "<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>"
+    cls = "" if row.chart_path else ' class="nochart"'
+    tds = "".join(
+        f'<td data-v="{_fmt(row.score)}">{c}</td>'
+        if i == 5 and row.score is not None
+        else f"<td>{c}</td>"
+        for i, c in enumerate(cells)
+    )
+    return f"<tr{cls}>{tds}</tr>"
 
 
 def _components_html(row: DayRow) -> str:
     if not row.components:
         return "<p>No score components.</p>"
     keys = list(row.components[0])
-    head = "".join(f"<th>{escape(str(k))}</th>" for k in keys)
+    head = "".join(f'<th data-sort="">{escape(str(k))}</th>' for k in keys)
     body = "".join(
         "<tr>" + "".join(f"<td>{escape(str(c.get(k, '')))}</td>" for k in keys) + "</tr>"
         for c in row.components
     )
-    return f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+    return f'<table class="sortable"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
 
 
 def _value_text(value: object) -> str:
@@ -74,41 +122,71 @@ def _kv_html(values: dict, empty: str) -> str:
     if not values:
         return f"<p>{escape(empty)}</p>"
     body = "".join(
-        f"<tr><th>{escape(str(k))}</th><td>{escape(_value_text(v))}</td></tr>"
+        f"<tr><td>{escape(str(k))}</td><td>{escape(_value_text(v))}</td></tr>"
         for k, v in values.items()
     )
-    return f"<table><tbody>{body}</tbody></table>"
+    return (
+        '<table class="sortable"><thead><tr><th data-sort="">Name</th>'
+        f'<th data-sort="">Value</th></tr></thead><tbody>{body}</tbody></table>'
+    )
 
 
 def _table_html(rows: list[DayRow], prefix: str = "") -> str:
     body = "\n".join(_row_html(r, prefix) for r in rows)
     return (
-        '<div style="overflow-x:auto"><table><thead><tr><th>Symbol</th><th>Setup</th>'
-        "<th>Profile</th><th>State</th><th>Phase</th><th>Score</th><th>Watch</th></tr></thead>"
+        '<div style="overflow-x:auto"><table class="sortable"><thead><tr>'
+        + "".join(
+            f'<th data-sort="">{h}</th>'
+            for h in ("Symbol", "Setup", "Profile", "State", "Phase", "Score", "Watch")
+        )
+        + "</tr></thead>"
         f"<tbody>\n{body}\n</tbody></table></div>"
     )
 
 
 def _toggles_html() -> str:
+    """One checkbox per layer group, each followed by a color legend for its series."""
     parts = []
-    for group in SERIES_GROUPS:
+    for group, keys in SERIES_GROUPS.items():
         if group == "Price and volume":
             continue
-        checked = " checked" if group in DEFAULT_VISIBLE_GROUPS else ""
+        on = group in DEFAULT_VISIBLE_GROUPS
         name = escape(group, quote=True)
+        legend = "".join(
+            f'<span class="key"><i class="sw" style="background:{COLORS[k]}"></i>{escape(k)}</span>'
+            for k in keys
+        )
         parts.append(
-            f'<label><input type="checkbox" data-group="{name}"{checked}> {escape(group)}</label>'
+            f'<div class="layer"><label><input type="checkbox" data-group="{name}"'
+            f"{' checked' if on else ''}> {escape(group)}</label>"
+            f'<span class="legend" data-legend="{name}"'
+            f"{'' if on else ' hidden'}>{legend}</span></div>"
         )
     return "".join(parts)
 
 
-def _render_chart(model: DayModel, row: DayRow, series: ChartSeries, path: Path) -> None:
+def _nav_html(prev: str | None, nxt: str | None) -> str:
+    left = f'<a class="prev" href="{escape(prev, quote=True)}">&larr; Previous</a>' if prev else ""
+    right = f'<a class="next" href="{escape(nxt, quote=True)}">Next &rarr;</a>' if nxt else ""
+    return f'<nav class="ticker-nav">{left} {right}</nav>'
+
+
+def _render_chart(
+    model: DayModel,
+    row: DayRow,
+    series: ChartSeries,
+    path: Path,
+    prev: str | None = None,
+    nxt: str | None = None,
+) -> None:
     payload = {
         "dates": series.dates,
         "series": series.series,
         "groups": {g: list(k) for g, k in SERIES_GROUPS.items()},
         "visible": list(DEFAULT_VISIBLE_GROUPS),
-        "priceScaleGroups": list(PRICE_SCALE_GROUPS),
+        "layout": _layout(),
+        "colors": COLORS,
+        "candle": {"up": CANDLE_UP, "down": CANDLE_DOWN},
     }
     html = _template("chart.html").substitute(
         symbol=escape(row.symbol),
@@ -116,6 +194,8 @@ def _render_chart(model: DayModel, row: DayRow, series: ChartSeries, path: Path)
         session=escape(model.session),
         disclaimer=escape(model.disclaimer),
         toggles=_toggles_html(),
+        nav=_nav_html(prev, nxt),
+        sort=_template("sort.html").template,
         components=_components_html(row),
         timing=_kv_html({"stage": row.phase or "unknown", **row.entry_timing}, "No entry timing."),
         levels=_kv_html(row.levels, "No levels."),
@@ -141,11 +221,19 @@ def render_day(
     assets.mkdir(exist_ok=True)
     shutil.copyfile(ASSET_DIR / LIBRARY, assets / LIBRARY)
 
-    for row in model.rows:
-        if row.chart_path:
-            _render_chart(
-                model, row, charts.get(row.chart_path, ChartSeries()), out_dir / row.chart_path
-            )
+    linked = [r for r in model.rows if r.chart_path]
+    for i, row in enumerate(linked):
+        assert row.chart_path
+        prev = Path(linked[i - 1].chart_path or "").name if i > 0 else None
+        nxt = Path(linked[i + 1].chart_path or "").name if i + 1 < len(linked) else None
+        _render_chart(
+            model,
+            row,
+            charts.get(row.chart_path, ChartSeries()),
+            out_dir / row.chart_path,
+            prev,
+            nxt,
+        )
 
     payloads = {}
     for row in model.rows:
@@ -159,6 +247,7 @@ def render_day(
         session=escape(model.session),
         disclaimer=escape(model.disclaimer),
         table=_table_html(model.rows),
+        sort=_template("sort.html").template,
     )
     (out_dir / "index.html").write_text(html, encoding="utf-8")
     (out_dir / "data.json").write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
@@ -192,6 +281,10 @@ def render_root(days: list[str], out_dir: Path) -> None:
         for d in ordered[1:]
     )
     html = _template("root.html").substitute(
-        session=escape(latest or ""), table=table, disclaimer=escape(DISCLAIMER), days=items
+        session=escape(latest or ""),
+        table=table,
+        sort=_template("sort.html").template,
+        disclaimer=escape(DISCLAIMER),
+        days=items,
     )
     (out_dir / "index.html").write_text(html, encoding="utf-8")

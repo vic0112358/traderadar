@@ -1,0 +1,35 @@
+<style>th[data-sort]:after{content:" \2195";color:#888}th[data-sort=asc]:after{content:" \25B2"}th[data-sort=desc]:after{content:" \25BC"}</style>
+<script>
+(function () {
+  function val(td) {
+    var raw = td.hasAttribute("data-v") ? td.getAttribute("data-v") : td.textContent.trim();
+    var n = parseFloat(raw);
+    return { n: isNaN(n) || !/^[-+]?[0-9.]/.test(raw) ? null : n, s: raw.toLowerCase() };
+  }
+  function cmp(a, b) {
+    if (a.n !== null && b.n !== null) { return a.n - b.n; }
+    if (a.n !== null) { return -1; }
+    if (b.n !== null) { return 1; }
+    return a.s < b.s ? -1 : a.s > b.s ? 1 : 0;
+  }
+  document.querySelectorAll("table.sortable").forEach(function (table) {
+    table.querySelectorAll("th[data-sort]").forEach(function (th, col) {
+      th.style.cursor = "pointer";
+      th.addEventListener("click", function () {
+        var dir = th.getAttribute("data-sort") === "asc" ? "desc" : "asc";
+        table.querySelectorAll("th[data-sort]").forEach(function (o) { o.setAttribute("data-sort", ""); });
+        th.setAttribute("data-sort", dir);
+        var body = table.tBodies[0];
+        var rows = Array.prototype.slice.call(body.rows);
+        var keep = rows.filter(function (r) { return r.classList.contains("nochart"); });
+        var rest = rows.filter(function (r) { return !r.classList.contains("nochart"); });
+        rest.sort(function (r1, r2) {
+          var d = cmp(val(r1.cells[col]), val(r2.cells[col]));
+          return dir === "asc" ? d : -d;
+        });
+        rest.concat(keep).forEach(function (r) { body.appendChild(r); });
+      });
+    });
+  });
+})();
+</script>

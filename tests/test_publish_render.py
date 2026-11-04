@@ -133,3 +133,88 @@ def test_published_layout_links_resolve(tmp_path: Path):
             if target.is_dir():
                 target = target / "index.html"
             assert target.is_file(), f"{page.name}: {ref}"
+
+
+def _three(tmp_path: Path):
+    rows = [
+        _row("AAA", chart="charts/aaa.html"),
+        _row("NOC", chart=None),
+        _row("BBB", chart="charts/bbb.html"),
+        _row("CCC", chart="charts/ccc.html"),
+    ]
+    charts = {
+        r.chart_path: ChartSeries(dates=["2026-11-03"], series={k: [1.0] for k in SERIES_KEYS})
+        for r in rows
+        if r.chart_path
+    }
+    render_day(_model(rows), tmp_path, charts)
+
+
+def test_prev_next_follow_table_order_and_skip_no_chart(tmp_path: Path):
+    _three(tmp_path)
+    first = (tmp_path / "charts" / "aaa.html").read_text()
+    mid = (tmp_path / "charts" / "bbb.html").read_text()
+    last = (tmp_path / "charts" / "ccc.html").read_text()
+    assert 'class="prev"' not in first and 'class="next" href="bbb.html"' in first
+    assert 'class="prev" href="aaa.html"' in mid and 'class="next" href="ccc.html"' in mid
+    assert 'class="prev" href="ccc.html"' not in last
+    assert 'class="prev" href="bbb.html"' in last and 'class="next"' not in last
+
+
+def test_prev_next_links_resolve_in_published_layout(tmp_path: Path):
+    day = tmp_path / "days" / "2026-11-03"
+    rows = [_row("AAA", chart="charts/aaa.html"), _row("BBB", chart="charts/bbb.html")]
+    render_day(_model(rows), day, {})
+    for name in ("aaa", "bbb"):
+        page = day / "charts" / f"{name}.html"
+        for ref in re.findall(r'class="(?:prev|next)" href="([^"]+)"', page.read_text()):
+            assert (page.parent / ref).is_file()
+
+
+def test_chart_has_candles_subplots_and_fixed_colors(tmp_path: Path):
+    _three(tmp_path)
+    a = (tmp_path / "charts" / "aaa.html").read_text()
+    b = (tmp_path / "charts" / "bbb.html").read_text()
+    assert "CandlestickSeries" in a and '"open": [1.0]' in a and '"close": [1.0]' in a
+    for key in ("rsi14", "macd_line", "macd_signal", "macd_histogram"):
+        assert f'"{key}": {{"pane"' in a
+    assert '"rsi14": {"pane": 2' in a and '"macd_histogram": {"pane": 3' in a
+    assert "createPriceLine({ price: p" in a and "[30, 70]" in a
+    assert "cdn" not in a.lower()
+    colors = json.loads(re.search(r'"colors": (\{[^}]*\})', a).group(1))
+    assert len(set(colors.values())) == len(colors)
+    assert re.search(r'"colors": (\{[^}]*\})', b).group(1) == re.search(
+        r'"colors": (\{[^}]*\})', a
+    ).group(1)
+    for key in ("ema20", "rsi14"):
+        assert f'background:{colors[key]}"></i>{key}' in a
+
+
+def test_legend_visibility_defaults(tmp_path: Path):
+    _three(tmp_path)
+    a = (tmp_path / "charts" / "aaa.html").read_text()
+    assert re.search(r'data-legend="Trend"(?! hidden)', a)
+    assert re.search(r'data-legend="Bollinger"(?! hidden)', a)
+    assert re.search(r'data-legend="Momentum" hidden', a)
+    assert re.search(r'data-group="Trend" checked', a)
+    assert not re.search(r'data-group="Momentum" checked', a)
+
+
+def test_every_table_is_sortable(tmp_path: Path):
+    day = tmp_path / "days" / "2026-11-03"
+    row = _row()
+    row.entry_timing = {"age": 2}
+    row.levels = {"target_ema": 1.5}
+    render_day(_model([row, _row("NOC", chart=None)]), day, _charts())
+    render_root(["2026-11-03"], tmp_path)
+    pages = [day / "index.html", tmp_path / "index.html", day / "charts" / "aapl.html"]
+    for page in pages:
+        html = page.read_text()
+        tables = re.findall(r"<table\b[^>]*>", html)
+        assert tables and all('class="sortable"' in t for t in tables)
+        assert html.count('<th data-sort="">') >= len(tables)
+        assert "table.sortable" in html
+    chart = pages[2].read_text()
+    assert len(re.findall(r"<table\b", chart)) == 3
+    assert '<tr class="nochart">' in pages[0].read_text()
+    assert 'data-v="7.5"' in pages[0].read_text()
