@@ -175,3 +175,37 @@ def test_new_directory_exchange_code_preserved_without_guessing() -> None:
     record = parse_directory(text, nasdaq=False)[0]
     assert record.exchange == "NASDAQ_DIRECTORY:F"
     assert record.symbol == "DDS"
+
+
+PLAIN_NAMES = {
+    "GOOG": "Alphabet Inc. - Class C Capital Stock",
+    "ASML": "ASML Holding N.V. - New York Registry Shares",
+    "AAP": "Advance Auto Parts Inc.",
+    "BUD": "Anheuser-Busch Inbev SA Sponsored ADR (Belgium)",
+    "GFL": "GFL Environmental Inc. Subordinate voting shares, no par value",
+    "JCI": "Johnson Controls International plc Ordinary Share",
+    "MO": "Altria Group, Inc.",
+    "MT": "Arcelor Mittal NY Registry Shares NEW",
+    "NEM": "Newmont Corporation",
+    "PBR": "Petroleo Brasileiro S.A. Petrobras ADS",
+    "SAP": "SAP  SE ADS",
+    "T": "AT&T Inc.",
+    "TSM": "Taiwan Semiconductor Manufacturing Company Ltd.",
+    "V": "Visa Inc.",
+}
+UNWANTED_NAMES = {
+    "WARR": "Example Corp. Warrants",
+    "UNIT": "Example Acquisition Corp. Units, each consisting of one share and one right",
+    "PREF": "Example Corp. Depositary Shares Series A Preferred",
+    "PREFB": "Example Corp. 5.0% Preference Shares",
+    "NOTE": "Example Corp. 6.5% Notes due 2030",
+    "DEBT": "Example Corp. Subordinated Debentures",
+    "RGHT": "Example Corp. Rights",
+}
+
+
+def test_plain_names_kept_and_unwanted_types_dropped():
+    header = "ACT Symbol|Security Name|Exchange|Test Issue|ETF"
+    rows = [f"{s}|{n}|N|N|N" for s, n in {**PLAIN_NAMES, **UNWANTED_NAMES}.items()]
+    source = "\n".join([header, *rows, "File Creation Time: 1010202617:03"])
+    assert [item.symbol for item in parse_directory(source, nasdaq=False)] == list(PLAIN_NAMES)

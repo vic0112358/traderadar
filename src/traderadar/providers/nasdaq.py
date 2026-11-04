@@ -47,12 +47,16 @@ def parse_directory(text: str, *, nasdaq: bool) -> list[Listing]:
             r"\bwarrants?\b|\bunits?\s*,?\s*each\s+consisting\b", name, re.IGNORECASE
         ):
             continue
-        # The non-ETF directory includes warrants, units, preferred shares and notes.
-        if not is_etf and not re.search(
-            r"\b(common stock|ordinary shares|common shares|american depositary shares|"
-            r"american depositary receipts)\b",
-            name,
-            flags=re.IGNORECASE,
+        # Keep every other non-ETF listing; drop preferred/preference shares,
+        # notes, debentures and rights, which are not common equity.
+        # "Preferred" in an issuer name (e.g. Preferred Bank - Common Stock) is
+        # tolerated when the name explicitly says common stock/shares.
+        if not is_etf and re.search(r"\b(notes?|debentures?|rights?)\b", name, re.IGNORECASE):
+            continue
+        if (
+            not is_etf
+            and re.search(r"\b(preferred|preference)\b", name, re.IGNORECASE)
+            and not re.search(r"\bcommon (stock|shares)\b", name, re.IGNORECASE)
         ):
             continue
         symbol = row[symbol_key].strip()
