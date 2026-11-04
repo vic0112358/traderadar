@@ -11,6 +11,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from traderadar.errors import ConfigurationError
+from traderadar.options.long_dated.contracts import LongDatedPolicy
 from traderadar.strategies.config import LongCallConfig
 
 
@@ -44,7 +45,11 @@ class Settings(BaseModel):
     context_episode_timeout_sessions: int = Field(default=60, ge=1, le=1000)
     context_episode_retire_distance_pct: float = Field(default=2, gt=0, lt=100, allow_inf_nan=False)
     context_reaction_sessions: int = Field(default=3, ge=0, le=60)
+    smc_equal_tolerance_atr: float = Field(default=0.1, ge=0, le=2, allow_inf_nan=False)
+    timing_fresh_sessions: int = Field(default=2, ge=0, le=20)
+    timing_max_extension_atr: float = Field(default=1, gt=0, allow_inf_nan=False)
     long_call: LongCallConfig = Field(default_factory=LongCallConfig)
+    long_dated_options: LongDatedPolicy = Field(default_factory=LongDatedPolicy)
 
     @model_validator(mode="after")
     def check_recent_window(self) -> Self:
@@ -120,14 +125,20 @@ def load_settings(
         "context_episode_timeout_sessions",
         "context_episode_retire_distance_pct",
         "context_reaction_sessions",
+        "smc_equal_tolerance_atr",
+        "timing_fresh_sessions",
+        "timing_max_extension_atr",
         "long_call",
+        "long_dated_options",
     ):
         if (value := env.get(f"TRADERADAR_{key.upper()}")) is not None:
-            if key == "long_call":
+            if key in {"long_call", "long_dated_options"}:
                 try:
                     values[key] = json.loads(value)
                 except json.JSONDecodeError as exc:
-                    raise ConfigurationError("TRADERADAR_LONG_CALL must be a JSON object") from exc
+                    raise ConfigurationError(
+                        f"TRADERADAR_{key.upper()} must be a JSON object"
+                    ) from exc
             else:
                 values[key] = value
     if data_dir is not None:

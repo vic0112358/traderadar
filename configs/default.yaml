@@ -16,3 +16,21 @@ context_episode_retire_distance_pct: 2.0
 context_reaction_sessions: 3
 # Validated core/tactical scanner configuration; omitted keys use strategy defaults.
 long_call: {}
+
+# Causal structural evidence and entry freshness.
+smc_equal_tolerance_atr: 0.1
+timing_fresh_sessions: 2
+timing_max_extension_atr: 1.0
+
+# long_call.max_52week_drawdown_pct: 40 (recommendation-only gate)
+
+# Early long-call gate before deep history and indicators.
+long_dated_options:
+  min_days: 365
+  min_open_interest: 100
+  min_strike_ratio: 0.5
+  max_strike_ratio: 1.25
+  max_expiries: 4
+  inventory_ttl_seconds: 604800
+  chain_ttl_seconds: 86400
+  unknown_retry_seconds: 900
