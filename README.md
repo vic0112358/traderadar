@@ -141,12 +141,20 @@ observations. They never fetch data or recompute indicators. Missing, stale or
 outdated data yields explained NOT_EVALUABLE assessments. `--profile` selects
 core/tactical/all; repeated `--setup` selects exact enabled IDs.
 
-Technical-only scores have a configured maximum75, with coverage and per-component
-evidence. News/SMC points remain deferred; normalized technical scores are not the
-full strategy's100-point score. Rankings are separate per profile/score contract.
+Timing-heavy technical scores have a configured maximum80: SMC20, entry
+freshness20, EMA location15, trend10, momentum10 and participation5. News20
+remains deferred; coverage and component evidence accompany every score.
+Momentum10 is split into StochRSI5, RSI2 and MACD3. Pullback location15
+includes EMA10 and Bollinger rejection/follow-through5; breakouts retain their
+setup-specific location rules. Recommendations require complete52-week daily
+history and drawdown strictly below40% from its highest high. This gate follows
+the existing basic/history filters and does not affect universe membership or downloads.
+Older or extended rebounds remain developing watch candidates and rank after
+fresh reversals. Normalized technical scores are not the full100-point score. Rankings are separate per profile/score contract.
 TECHNICAL_CONFIRMATION is not actual call ENTRY READY. Target/invalidation thesis
-drafts retain provenance and unknown timing; options/scenario pricing and watches
-remain later milestones. Candidate IDs identify stable setup streams, not trades.
+drafts retain provenance and unknown timing. Offline option/scenario pricing and paper
+tracking are available through the shadow research commands described below; the live
+bridge remains deferred. Candidate IDs identify stable setup streams, not trades.
 
 ## Documentation and validation
 
@@ -163,3 +171,59 @@ uv build
 
 Tests use offline fixtures and mocks. CI also builds the package and exercises its
 installed CLI and packaged migrations outside the source tree.
+
+
+Freshness-adjusted ranking (FRESHNESS_MULTIPLIER_V1): retain the original
+technical score out of80. With default category weights, quality=100 times
+nonfreshness earned points/60; ranking=quality times(0.40+0.60 times freshness/20).
+Actual category maxima support configured weights. Ranking is unavailable for
+incomplete component evidence; phase, confirmation and coverage remain ordering
+priorities. This changes ordering, not setup detection or historical observations.
+The top20 summary CSV exposes original points, new ranking out of100 and old rank;
+component exports retain categories. Ranking values are not success probabilities.
+
+Offline quant tools now include data-quality evidence, immutable scan exports,
+underlying outcomes and validation, shadow technical context, imported option
+scenarios, paper recommendations and separate portfolio selection. See the
+[quant research guide](docs/quant-research.md) for commands, JSON input examples,
+identifiers and limitations. These shadow and paper tools preserve the existing
+screening baseline; they do not establish predictive edge or live option coverage.
+The [implementation program](plans/quant_research_implementation_plan.md) records
+the broader research goals and remaining production integrations.
+
+
+Milestone 5 automatic monitoring is implemented. Qualifying current scans create
+seven-calendar-day watches without resetting their original expiry.
+
+```bash
+uv run traderadar watch list
+uv run traderadar watch update
+uv run traderadar watch show 1
+uv run traderadar watch alerts
+```
+
+See [watch lifecycle and local alerts](docs/milestone-5.md). Technical confirmation
+is not option-entry readiness. Updates use cached data; scheduling remains manual.
+
+
+Milestone 6 adds the [local option observation bridge](docs/robinhood-bridge.md),
+separate long-call/PCS contract rankings and multi-year paper observations. Core
+calls prefer the farthest viable observed expiry, ideally at least two calendar
+years, with a0.60–0.75 delta scoring preference. See [commands and limitations](docs/milestone-6.md).
+
+```bash
+uv run traderadar options request --watch-id 1
+uv run traderadar options bridge-status
+uv run traderadar options import-response --file .traderadar/bridge/responses/response.json
+```
+
+The external Claude Desktop/Robinhood MCP producer remains user-managed; TradeRadar
+does not install schedules, call the broker or execute orders.
+
+
+The [early long-dated call gate](docs/long-dated-eligibility.md) now runs after basic
+price/stock-volume checks and before deep history and default indicator work. Normal
+long-call scans require cached PASS evidence for a call beyond365 days with per-contract
+OI>=100; missing/failed evidence is UNKNOWN and skipped. Use `data sync` to populate
+the gate, or `options eligibility update/status` for explicit refresh/inspection.
+Prior technical-only top20 artifacts are not retroactively option-vetted.

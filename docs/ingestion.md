@@ -109,3 +109,12 @@ classification. Other securities remained unpriced because only AAPL/SPY were
 selected for this live test. These observations predate staged ingestion; the
 prior unknown-ETF eligibility behavior is superseded by the warning-only rule
 above. Existing AAPL/SPY observations and security IDs remain preserved.
+
+
+## Early long-call availability gate
+
+Normal data sync now refreshes cached long-dated call eligibility after basic
+price/volume PASS and before deep history. Only PASS proceeds; FAIL/UNKNOWN retain
+universe membership and recent data. `--generic` is explicit other-strategy history;
+`--deep --symbol` preserves the diagnostic download override. Indicator/scanner
+consumers never fetch options implicitly. See [the gate specification](long-dated-eligibility.md).

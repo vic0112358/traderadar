@@ -18,8 +18,8 @@ security identities, tests, and CI. Future modules are introduced as needed.
    entry readiness, invalidation, expiry, and deduplicated alerts.
 5. **Options and PCS:** reusable option analytics and liquidity checks; begin
    paper-trade tracking with exact recommendation contracts, recommended exits,
-   and separate hold-to-expiry results. Resolve the Claude Desktop / Robinhood MCP
-   observation bridge at this stage.
+   and separate hold-to-expiry results. Use the implemented Claude Desktop / Robinhood MCP file bridge; external
+   producer setup remains user-managed. See [Milestone6](milestone-6.md).
 6. **Fundamentals and valuation:** provenance, missing inputs, sector treatment,
    fair-value ranges and confidence.
 7. **SMC and catalysts:** causal signal timing, public news, optional local Ollama.
@@ -34,4 +34,30 @@ and cron remain deferred.
 Milestone 2 implementation: see [ingestion](ingestion.md) for completed universe,
 cache and failure-recovery behavior. Milestone 3 is implemented;
 its daily/weekly inputs, initialization and warm-up conventions are documented
-in the implementation plan. Milestone 4 technical screening is implemented; Milestone 5 monitoring is next. Generic history READY does not certify every indicator.
+in the implementation plan. Milestone 4 technical screening is implemented; Milestone 5 monitoring is implemented; see [its scope and commands](milestone-5.md). Generic history READY does not certify every indicator.
+
+Implemented: [Milestone4 SMC/timing revision](../plans/milestone_4_smc_timing_revision.md),
+bringing causal structure/sweep signals and entry freshness forward before
+monitoring. News/LLM interpretation, recovery setups and full order-block/FVG
+analytics remain later work. New scans use80 technical points and phase-first
+ranking; historical75-point observations remain preserved. Automatic seven-day monitoring is implemented in Milestone 5.
+
+Milestone4 revision V3 adds the post-filter52-week drawdown gate and
+StochRSI/RSI/MACD momentum with Bollinger pullback location scoring.
+
+
+## Planned quant research program
+
+See the [implementation program](../plans/quant_research_implementation_plan.md)
+and its seven detailed workstream plans. This is a documentation/design update,
+not an implementation or production scoring change.
+
+Execution order: reproducible reports and M2 data-quality hardening; an underlying
+outcome ledger brought forward into M5; independent shadow studies for trade
+geometry/timing, relative strength/regimes and SMC sequences; M6 contract economics;
+then diversified shortlist and later calibrated learning. Keep M9's broader
+strategy research and shock/recovery work deferred. Option outcomes still require
+exact contracts and valid quotes; do not fabricate historical option performance.
+
+The current technical80-point and freshness-adjusted ranking contracts remain
+controls until a registered comparison supports promoting a new version.

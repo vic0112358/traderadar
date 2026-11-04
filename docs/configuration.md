@@ -125,7 +125,8 @@ long_call:
 `TRADERADAR_LONG_CALL` accepts a JSON object replacing the YAML mapping; omitted
 keys use validated defaults. Unknown keys and unsupported setup/seed policies
 are rejected. Core/breakout score bucket weights are configurable but must total
-75; 25 points remain deferred for news/SMC. Numerical defaults are uncalibrated.
+80; 20 points remain deferred for news. Default weights are location15, trend10,
+momentum10, participation5, SMC20 and freshness20. Numerical defaults are uncalibrated.
 Core and tactical profiles have distinct score contracts and ranking groups.
 
 Shared daily feature context has separate flat YAML/env settings:
@@ -143,3 +144,33 @@ Settings are included in feature fingerprints. Recompute features after changing
 context configuration; scan never silently recalculates them. Context uses dated
 daily EMA50/100/200 and is omitted from weekly calculations. First EMA50 bounce
 requires the first cluster; EMA100/200 bounces allow later clusters.
+
+The timing revision adds `smc_equal_tolerance_atr` (0.1),
+`timing_fresh_sessions` (2) and `timing_max_extension_atr` (1.0) for saved
+feature phases. `long_call.freshness_max_age` and
+`long_call.freshness_max_extension_atr` control scanner eligibility; the scanner
+reclassifies saved reversal phases when these strategy limits differ.
+
+
+### Milestone4 diversified scoring and recommendation gate
+
+`long_call.max_52week_drawdown_pct` defaults to40 (positive, at most100).
+The complete trailing52-calendar-week daily window must be available and valid.
+Drawdown at/above the limit fails recommendation eligibility; incomplete history
+is unknown. This does not modify basic eligibility or staged downloads.
+
+Default momentum10 now consists of StochRSI5, RSI2 and MACD3. RSI uses strict
+increases over two candles plus inclusive40–65. MACD uses two consecutive histogram
+increases plus a bullish signal crossover in the latesttwo candles (age0/1).
+Pullback location15 includes EMA proximity6, approach2, aboveEMA2 and BB5.
+Bands use20 close observations and2 population standard deviations; no extra
+points are awarded from weekly indicators. Breakout location remains independent.
+
+
+## Early long-dated call gate
+
+`long_dated_options` configures the default pre-history/indicator filter. Defaults:
+`min_days:365` (strictly greater), `min_open_interest:100`, strike ratios0.5–1.25,
+`max_expiries:4`, inventory TTL604800 seconds, chain TTL86400 seconds and UNKNOWN
+retry900 seconds. Override via YAML or JSON `TRADERADAR_LONG_DATED_OPTIONS`.
+See [gate behavior and explicit research overrides](long-dated-eligibility.md).
