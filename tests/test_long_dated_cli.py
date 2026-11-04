@@ -63,11 +63,15 @@ def test_unknown_gate_skips_compute_and_scan_without_provider_or_features(local,
     )
     assert status.exit_code == 0, status.output
     assert json.loads(status.stdout)["counts"] == {"UNKNOWN": 1}
-    features = local.invoke(app, ["--format", "json", "features", "compute", "--symbol", "ABC"])
+    features = local.invoke(
+        app, ["--format", "json", "features", "compute", "--symbol", "ABC", "--option-gate"]
+    )
     assert features.exit_code == 0, features.output
     assert json.loads(features.stdout)["computed"] == 0
     assert json.loads(features.stdout)["skipped"] == 1
-    scan = local.invoke(app, ["--format", "json", "scan", "long-call", "--symbol", "ABC"])
+    scan = local.invoke(
+        app, ["--format", "json", "scan", "long-call", "--symbol", "ABC", "--option-gate"]
+    )
     assert scan.exit_code == 0, scan.output
     payload = json.loads(scan.stdout)
     assert payload["evaluated"] == 6
