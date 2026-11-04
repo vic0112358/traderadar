@@ -125,6 +125,7 @@ class DailyPrice(Base):
     adjusted_close: Mapped[float | None] = mapped_column(Float)
     dividends: Mapped[float] = mapped_column(Float, default=0.0)
     splits: Mapped[float] = mapped_column(Float, default=0.0)
+    receipt_id: Mapped[int | None] = mapped_column(ForeignKey("market_data_receipts.id"))
     fetched_at: Mapped[str] = mapped_column(String)
 
 
@@ -148,6 +149,7 @@ class RefreshLog(Base):
     stage: Mapped[str] = mapped_column(String, default="deep", server_default="deep")
     requested_start: Mapped[date | None] = mapped_column(Date)
     requested_end: Mapped[date | None] = mapped_column(Date)
+    receipt_id: Mapped[int | None] = mapped_column(ForeignKey("market_data_receipts.id"))
     fetched_at: Mapped[str] = mapped_column(String)
     error: Mapped[str | None] = mapped_column(String)
     inserted_rows: Mapped[int] = mapped_column(default=0)
@@ -162,6 +164,7 @@ class UniverseMembershipEvent(Base):
     source: Mapped[str] = mapped_column(String)
     active: Mapped[bool] = mapped_column(Boolean)
     observed_at: Mapped[str] = mapped_column(String)
+    observed_attributes: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
 
 class EligibilityAssessment(Base):
@@ -278,3 +281,44 @@ class StrategyObservation(Base):
     @validates("observed_at")
     def validate_timestamp(self, _key: str, value: str) -> str:
         return serialize_timestamp(datetime.fromisoformat(value))
+
+
+class MarketDataReceipt(Base):
+    __tablename__ = "market_data_receipts"
+    __table_args__ = (
+        UniqueConstraint("attempt_id", "symbol_requested", "content_sha256", "representation"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider: Mapped[str] = mapped_column(String)
+    request_fingerprint: Mapped[str] = mapped_column(String)
+    attempt_id: Mapped[str] = mapped_column(String)
+    security_id: Mapped[int | None] = mapped_column(ForeignKey("securities.id"))
+    symbol_requested: Mapped[str] = mapped_column(String)
+    symbol_alias: Mapped[str] = mapped_column(String)
+    stage: Mapped[str] = mapped_column(String)
+    requested_start: Mapped[date] = mapped_column(Date)
+    requested_end: Mapped[date] = mapped_column(Date)
+    received_at: Mapped[str] = mapped_column(String)
+    source_as_of: Mapped[str | None] = mapped_column(String)
+    representation: Mapped[str] = mapped_column(String)
+    artifact_relative_path: Mapped[str] = mapped_column(String)
+    content_sha256: Mapped[str] = mapped_column(String)
+    adapter_version: Mapped[str] = mapped_column(String)
+    library_version: Mapped[str] = mapped_column(String)
+    parameters_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
+class MarketDataQualityEvent(Base):
+    __tablename__ = "market_data_quality_events"
+    __table_args__ = (UniqueConstraint("receipt_id", "event_fingerprint"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    receipt_id: Mapped[int] = mapped_column(ForeignKey("market_data_receipts.id"))
+    security_id: Mapped[int | None] = mapped_column(ForeignKey("securities.id"))
+    session_date: Mapped[date | None] = mapped_column(Date)
+    rule_version: Mapped[str] = mapped_column(String)
+    classification: Mapped[str] = mapped_column(String)
+    severity: Mapped[str] = mapped_column(String)
+    raw_row_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+    diagnostics_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+    observed_at: Mapped[str] = mapped_column(String)
+    event_fingerprint: Mapped[str] = mapped_column(String)

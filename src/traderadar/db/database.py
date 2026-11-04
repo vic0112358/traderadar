@@ -3,6 +3,7 @@
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from importlib import import_module
 from importlib.resources import as_file, files
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from traderadar.errors import DatabaseError
 
-HEAD_REVISION = "0005_strategy_observations"
+HEAD_REVISION = "0009_watches"
 
 
 def create_db_engine(database_path: Path, busy_timeout_ms: int = 5000) -> Engine:
@@ -48,6 +49,15 @@ def session_scope(engine: Engine) -> Iterator[Session]:
 
 
 def upgrade_database(database_path: Path, busy_timeout_ms: int = 5000) -> None:
+    # Register extension tables without circular imports from the core model module.
+    for module in (
+        "traderadar.outcomes.models",
+        "traderadar.validation.models",
+        "traderadar.options.models",
+        "traderadar.paper.models",
+        "traderadar.watches.models",
+    ):
+        import_module(module)
     engine = create_db_engine(database_path, busy_timeout_ms)
     try:
         database_path.parent.mkdir(parents=True, exist_ok=True)

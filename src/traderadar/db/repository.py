@@ -208,10 +208,37 @@ def apply_listings(
                 last_seen_at=timestamp,
             )
             session.add(member)
-        if member.active is not True:
+        attributes = {
+            "symbol": symbol,
+            "exchange": exchange,
+            "asset_type": asset_type,
+            "name": _value(record, "name"),
+            "leveraged": _value(record, "leveraged"),
+            "inverse": _value(record, "inverse"),
+            "identity_status": "VERIFIED" if identifier else "UNVERIFIED",
+            "provider_identifier": str(identifier) if identifier else None,
+            "publication_time": None,
+        }
+        latest_event = session.scalar(
+            select(UniverseMembershipEvent)
+            .where(
+                UniverseMembershipEvent.security_id == security.id,
+                UniverseMembershipEvent.source == source,
+            )
+            .order_by(UniverseMembershipEvent.id.desc())
+        )
+        if (
+            member.active is not True
+            or latest_event is None
+            or latest_event.observed_attributes != attributes
+        ):
             session.add(
                 UniverseMembershipEvent(
-                    security_id=security.id, source=source, active=True, observed_at=timestamp
+                    security_id=security.id,
+                    source=source,
+                    active=True,
+                    observed_at=timestamp,
+                    observed_attributes=attributes,
                 )
             )
         member.active, member.last_seen_at = True, timestamp
@@ -268,6 +295,7 @@ def upsert_bars(
     bars: Iterable[Any],
     provider: str,
     fetched_at: datetime | str,
+    receipt_id: int | None = None,
 ) -> BarSummary:
     timestamp, result = _timestamp(fetched_at), BarSummary()
     seen: set[date] = set()
@@ -326,6 +354,7 @@ def upsert_bars(
                     date=day,
                     provider=provider,
                     fetched_at=timestamp,
+                    receipt_id=receipt_id,
                     **values,
                 )
             )
@@ -336,13 +365,17 @@ def upsert_bars(
                     security_id=security_id,
                     date=day,
                     provider=provider,
-                    previous_values={field: getattr(row, field) for field in PRICE_FIELDS},
+                    previous_values={
+                        **{field: getattr(row, field) for field in PRICE_FIELDS},
+                        "receipt_id": row.receipt_id,
+                    },
                     revised_at=timestamp,
                 )
             )
             for field, value in values.items():
                 setattr(row, field, value)
             row.fetched_at = timestamp
+            row.receipt_id = receipt_id
             result.updated += 1
             result.earliest_revised_date = min(day, result.earliest_revised_date or day)
         else:
@@ -387,6 +420,7 @@ def log_refresh(
     error: str | None = None,
     summary: BarSummary | None = None,
     stage: str = "deep",
+    receipt_id: int | None = None,
 ) -> RefreshLog:
     summary = summary or BarSummary()
     row = RefreshLog(
@@ -394,6 +428,7 @@ def log_refresh(
         provider=provider,
         state=state,
         stage=stage,
+        receipt_id=receipt_id,
         fetched_at=_timestamp(fetched_at),
         requested_start=requested_start,
         requested_end=requested_end,
