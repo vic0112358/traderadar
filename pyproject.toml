@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "traderadar"
+version = "0.1.0"
+description = "Offline-first market intelligence and options decision support"
+requires-python = ">=3.12"
+dependencies = ["typer>=0.12", "sqlalchemy>=2.0", "alembic>=1.13", "pydantic>=2.7", "pyyaml>=6.0"]
+
+[project.scripts]
+traderadar = "traderadar.cli:app"
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "mypy>=1.11", "types-PyYAML>=6"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/traderadar"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    env:
+      UV_CACHE_DIR: ${{ github.workspace }}/.traderadar/uv-cache
+      UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/.traderadar/python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+      - name: Install locked dependencies
+        run: uv sync --locked
+      - name: Lint
+        run: uv run --no-sync ruff check .
+      - name: Type check
+        run: uv run --no-sync mypy src/
+      - name: Offline tests
+        run: uv run --no-sync pytest
+      - name: Build distributions
+        run: uv build
+      - name: Smoke test installed wheel outside checkout
+        shell: bash
+        run: |
+          smoke_root=$(mktemp -d)
+          uv venv "$smoke_root/venv" --python 3.12
+          uv pip install --python "$smoke_root/venv/bin/python" dist/*.whl
+          mkdir "$smoke_root/project"
+          cd "$smoke_root/project"
+          "$smoke_root/venv/bin/traderadar" --help
+          "$smoke_root/venv/bin/traderadar" --format json init
+          "$smoke_root/venv/bin/traderadar" --format json db status
+          "$smoke_root/venv/bin/traderadar" --format json db upgrade
+          "$smoke_root/venv/bin/traderadar" --format json init
+          test -f .traderadar/config.yaml
+          test -f .traderadar/traderadar.sqlite3

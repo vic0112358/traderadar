@@ -1,0 +1,27 @@
+# Roadmap
+
+Milestone 1 provides the offline package, configuration, CLI, migrated SQLite
+security identities, tests, and CI. Future modules are introduced as needed.
+
+1. **Universe and cache:** listings, batched OHLCV ingestion, safe incremental
+   updates, freshness, and partial-failure recovery.
+2. **Shared technical engine:** dated and versioned indicators, revisions, and
+   reference calculations.
+3. **Long-call screening:** typed strategy contracts, distinct scores, explainable
+   ranking, and immutable signal-time evidence.
+4. **Opportunity monitoring:** seven-calendar-day watches, persistent observations,
+   entry readiness, invalidation, expiry, and deduplicated alerts.
+5. **Options and PCS:** reusable option analytics and liquidity checks; begin
+   paper-trade tracking with exact recommendation contracts, recommended exits,
+   and separate hold-to-expiry results. Resolve the Claude Desktop / Robinhood MCP
+   observation bridge at this stage.
+6. **Fundamentals and valuation:** provenance, missing inputs, sector treatment,
+   fair-value ranges and confidence.
+7. **SMC and catalysts:** causal signal timing, public news, optional local Ollama.
+8. **Shock radar and outcomes:** independent shock detection, recovery monitoring,
+   strategy-specific research and chronological validation.
+
+See the [full plan](../plans/traderadar_architecture_plan.md) for acceptance
+criteria. AI-assisted tuning requires adequate completed outcomes and
+out-of-sample evidence; elapsed time alone does not authorize tuning. Scheduling
+and cron remain deferred.
