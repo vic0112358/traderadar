@@ -42,7 +42,7 @@ SERIES_GROUPS: dict[str, tuple[str, ...]] = {
         "breakout20_entry_timing",
     ),
 }
-DEFAULT_VISIBLE_GROUPS = ("Trend", "Bollinger")
+DEFAULT_VISIBLE_GROUPS = ("Trend", "Bollinger", "Momentum")
 SERIES_KEYS: tuple[str, ...] = tuple(key for keys in SERIES_GROUPS.values() for key in keys)
 
 

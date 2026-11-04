@@ -195,9 +195,12 @@ def test_legend_visibility_defaults(tmp_path: Path):
     a = (tmp_path / "charts" / "aaa.html").read_text()
     assert re.search(r'data-legend="Trend"(?! hidden)', a)
     assert re.search(r'data-legend="Bollinger"(?! hidden)', a)
-    assert re.search(r'data-legend="Momentum" hidden', a)
+    assert re.search(r'data-legend="Momentum"(?! hidden)', a)
+    assert re.search(r'data-legend="Entry timing" hidden', a)
     assert re.search(r'data-group="Trend" checked', a)
-    assert not re.search(r'data-group="Momentum" checked', a)
+    assert re.search(r'data-group="Momentum" checked', a)
+    assert not re.search(r'data-group="Entry timing" checked', a)
+    assert '"visible": ["Trend", "Bollinger", "Momentum"]' in a
 
 
 def test_every_table_is_sortable(tmp_path: Path):
