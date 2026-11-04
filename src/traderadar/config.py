@@ -33,6 +33,7 @@ class Settings(BaseModel):
     recent_extension_days: int = Field(default=180, ge=45, le=730)
     exclude_leveraged_inverse_etfs: bool = True
     feature_cmf_period: int = Field(default=20, ge=2, le=252)
+    feature_range_swing_length: int = Field(default=50, ge=10, le=250)
     feature_pivot_width: int = Field(default=5, ge=1, le=50)
     feature_level_max_age: int = Field(default=252, ge=1, le=1000)
 
@@ -102,6 +103,7 @@ def load_settings(
         "exclude_leveraged_inverse_etfs",
         "feature_cmf_period",
         "feature_pivot_width",
+        "feature_range_swing_length",
         "feature_level_max_age",
     ):
         if (value := env.get(f"TRADERADAR_{key.upper()}")) is not None:

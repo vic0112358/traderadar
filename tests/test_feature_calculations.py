@@ -178,8 +178,8 @@ def test_pivots_confirmation_period_ties_and_future_causality() -> None:
         confirmed["confirmed_high"].value["confirmed_session"] == data[10].session_date.isoformat()
     )
     result = levels(data, data, config, 2)
-    assert result["range_position"].value == 50
-    assert result["range_classification"].value == "EQUILIBRIUM"
+    assert result["range_position"].value is None
+    assert result["range_classification"].reasons == ["NO_VALID_RANGE"]
     short = compute_series(data[:14], config)
     long = compute_series(data, config)
     assert short[-1].model_dump() == long[13].model_dump()
@@ -187,6 +187,116 @@ def test_pivots_confirmation_period_ties_and_future_causality() -> None:
         result["pwh"].value["pivot_session"] == data[8].session_date.isoformat()
         or result["pwh"].value
     )
+
+
+def swing_bars() -> list[FeatureBar]:
+    data = bars(40, constant=True)
+    data[0].low = 80
+    data[11].high = 120
+    data[22].high = 130
+    data[23].low = 70
+    return data
+
+
+def test_trailing_range_swing_transitions_extensions_and_causality() -> None:
+    data = swing_bars()
+    config = FeatureConfig(range_swing_length=10)
+    before = levels(data[:10], data[:10], config, 2)
+    assert before["range_anchor_low"].value is None
+    first = levels(data[:11], data[:11], config, 2)
+    assert first["range_anchor_low"].value["price"] == 80
+    assert first["range_anchor_high"].value is None
+    confirmed = levels(data[:22], data[:22], config, 2)
+    assert confirmed["range_high"].value == 120
+    assert confirmed["range_low"].value == 80
+    assert confirmed["equilibrium"].value == 100
+    assert confirmed["range_bands"].value == {
+        "discount": [80, 82],
+        "equilibrium": [99, 101],
+        "premium": [118, 120],
+    }
+    extended = levels(data[:24], data[:24], config, 2)
+    assert extended["range_high"].value == 130
+    assert extended["range_low"].value == 70
+    anchor = extended["range_anchor_high"].value
+    assert anchor["pivot_session"] == data[11].session_date.isoformat()
+    assert anchor["known_at"] == data[21].session_date.isoformat()
+    assert anchor["extreme_session"] == data[22].session_date.isoformat()
+    assert extended["range_anchor_low"].value["pivot_session"] == data[0].session_date.isoformat()
+    reset = levels(data[:34], data[:34], config, 2)
+    assert reset["range_anchor_low"].value["pivot_session"] == data[23].session_date.isoformat()
+    assert reset["range_anchor_low"].value["known_at"] == data[33].session_date.isoformat()
+    short = compute_series(data[:24], config)
+    full = compute_series(data, config)
+    assert short[-1] == full[23]
+
+
+def test_range_independent_of_local_pivots_and_missing_anchor_rules() -> None:
+    data = swing_bars()[:24]
+    default = levels(data, data, FeatureConfig(range_swing_length=10), 2)
+    wider = levels(
+        data, data, FeatureConfig(range_swing_length=10, pivot_left=15, pivot_right=15), 2
+    )
+    assert default["confirmed_high"].status == "READY"
+    assert default["confirmed_high"].value["level_type"] == "PIVOT_REFERENCE"
+    assert all(
+        candidate["level_type"] in {"PIVOT_REFERENCE", "PRIOR_PERIOD_REFERENCE"}
+        for candidate in default["level_candidates"].value
+    )
+    assert wider["confirmed_high"].value is None
+    for key in ("range_high", "range_low", "range_bands", "range_anchor_high", "range_anchor_low"):
+        assert default[key] == wider[key]
+    flat = bars(20, constant=True)
+    flat[0].high, flat[0].low = 120, 80
+    result = levels(flat, flat, FeatureConfig(range_swing_length=10), 2)
+    # High test has precedence and initial leg 0 must not initialize either side.
+    assert result["range_anchor_high"].value is None
+    assert result["range_anchor_low"].value is None
+    assert result["range_high"].reasons == ["NO_VALID_RANGE"]
+    assert levels([], [], FeatureConfig(), None)["range_anchor_high"].value is None
+
+
+def test_range_tied_extremes_retain_swing_and_use_latest_extreme_date() -> None:
+    data = swing_bars()[:26]
+    data[24].high = data[25].high = 130
+    data[24].low = data[25].low = 70
+    result = levels(data, data, FeatureConfig(range_swing_length=10), 2)
+    assert result["range_high"].value == 130
+    assert result["range_low"].value == 70
+    for side, origin, known in (("high", 11, 21), ("low", 0, 10)):
+        anchor = result["range_anchor_" + side].value
+        assert anchor["pivot_session"] == data[origin].session_date.isoformat()
+        assert anchor["known_at"] == data[known].session_date.isoformat()
+        assert anchor["extreme_session"] == data[25].session_date.isoformat()
+        assert anchor["extreme_known_at"] == data[25].session_date.isoformat()
+
+
+@pytest.mark.parametrize("break_kind", ["gap", "invalid"])
+def test_range_swing_reset_at_price_segment_break(break_kind: str) -> None:
+    data = swing_bars()
+    if break_kind == "gap":
+        data.pop(24)
+    else:
+        data[24].close = None
+    snapshot = compute_series(data, FeatureConfig(range_swing_length=10))[-1]
+    assert snapshot.values["range_high"].value is None
+    assert snapshot.values["range_anchor_high"].value is None
+    assert snapshot.values["range_anchor_low"].value is None
+
+
+def test_range_swing_configuration_bounds_and_weekly_bar_units() -> None:
+    assert FeatureConfig().range_swing_length == 50
+    assert FeatureConfig().calculation_version == "TECHNICAL_V1.1.0"
+    for bad in (9, 251):
+        with pytest.raises(ValueError):
+            FeatureConfig(range_swing_length=bad)
+    data = swing_bars()[:24]
+    for i, bar in enumerate(data):
+        bar.timeframe = "1w"
+        bar.session_date = date(2023, 1, 6) + timedelta(weeks=i)
+    result = levels(data, [], FeatureConfig(timeframe="1w", range_swing_length=10), 2)
+    assert result["range_high"].value == 130
+    assert result["range_anchor_high"].value["known_at"] == data[21].session_date.isoformat()
 
 
 @pytest.mark.parametrize("period", [20, 50, 100, 200])

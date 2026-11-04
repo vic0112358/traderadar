@@ -94,6 +94,7 @@ Feature calculations are offline. These keys also accept the corresponding
 | Key | Default | Purpose |
 |---|---:|---|
 | `feature_cmf_period` | 20 | CMF lookback in daily or weekly bars (2–252) |
+| `feature_range_swing_length` | 50 | Separate trailing dealing-range swing length (10–250 bars) |
 | `feature_pivot_width` | 5 | Bars on each side of a confirmed swing (1–50) |
 | `feature_level_max_age` | 252 | Pivot candidate lifetime in selected-timeframe bars (1–1000) |
 

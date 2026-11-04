@@ -13,9 +13,10 @@ class FeatureConfig(BaseModel):
     cmf_period: int = Field(default=20, ge=1)
     pivot_left: int = Field(default=5, ge=1)
     pivot_right: int = Field(default=5, ge=1)
+    range_swing_length: int = Field(default=50, ge=10, le=250)
     candidate_age: int = Field(default=252, ge=1)
     seed_tolerance: float = Field(default=0.05, ge=0.05, le=0.05)
-    calculation_version: str = "TECHNICAL_V1.0.1"
+    calculation_version: str = "TECHNICAL_V1.1.0"
     adjustment_version: str = "PROVIDER_SPLIT_ONLY_V1"
     discount_band: tuple[float, float] = (0, 5)
     equilibrium_band: tuple[float, float] = (47.5, 52.5)

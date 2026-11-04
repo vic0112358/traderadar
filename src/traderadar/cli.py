@@ -280,6 +280,7 @@ def _feature_command(
             NYSECalendar(),
             config=FeatureConfig(
                 cmf_period=settings.feature_cmf_period,
+                range_swing_length=settings.feature_range_swing_length,
                 pivot_left=settings.feature_pivot_width,
                 pivot_right=settings.feature_pivot_width,
                 candidate_age=settings.feature_level_max_age,

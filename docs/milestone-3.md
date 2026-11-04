@@ -112,3 +112,24 @@ partial feature results, not ingestion errors or trade recommendations.
 
 The full offline test suite contains 170 passing tests; Ruff, strict mypy,
 distribution builds and installed-wheel CLI/migration smoke checks pass.
+
+Premium/discount ranges use an independent 50-bar trailing swing algorithm,
+while local support/resistance pivots keep five bars on each side. Weekly range
+length counts weeks. Pivot candidates are distinct from order-block zones; full
+order-block detection remains deferred.
+
+## Range correction — AAPL comparison
+
+`TECHNICAL_V1.1.0` separates 50-bar trailing dealing ranges from five-bar local
+pivot candidates. Recalculated AAPL daily results as of October 9, 2026:
+range low $245.51 (March 30), high $345.34 (September 22), equilibrium $295.42,
+discount band $245.51–$250.50, equilibrium band $292.93–$297.92, premium band
+$340.35–$345.34. These visually agree with the supplied LuxAlgo daily screenshot.
+The former $335.57 equilibrium came from recent local pivots and used a different
+range definition. Prior calculation snapshots remain available for audit.
+
+Weekly AAPL has not initialized a high anchor under the 50-week swing rule;
+weekly range outputs are explicitly unavailable. Local pivot and prior-period
+support/resistance references remain available, separately labeled from the
+order-block zones shown in LuxAlgo. The correction passes 176 offline tests,
+Ruff and strict mypy checks.

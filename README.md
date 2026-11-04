@@ -113,6 +113,9 @@ Prices are split-adjusted without dividend adjustments, matching the selected ch
 setting. Weekly candles must cover complete exchange weeks. Default runs save the
 latest snapshot; unchanged runs reuse results, while corrections retain audit rows.
 A numerical feature may be available but still carry a seed-maturity warning.
+Premium/discount zones use a separate 50-bar trailing swing range; local pivot
+support/resistance candidates retain five-bar confirmation on each side. The
+shaded order-block support zones from LuxAlgo are not implemented.
 
 See [the revised Milestone 3 scope](docs/milestone-3.md) for deliverables,
 adjustment/warm-up decisions and acceptance checks.

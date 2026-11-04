@@ -5,3 +5,4 @@ busy_timeout_ms: 5000
 feature_cmf_period: 20
 feature_pivot_width: 5
 feature_level_max_age: 252
+feature_range_swing_length: 50

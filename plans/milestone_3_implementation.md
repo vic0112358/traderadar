@@ -34,7 +34,7 @@ Support `1d` daily and `1w` weekly charts, with standalone EMA trend/location fe
 - Readiness, seed maturity, event ages, slopes, candidate ages and lookbacks count selected-timeframe bars. Current two-year history generally supplies only about 104 weeks: emit available weekly features and explicit warm-up states for any unavailable selected feature. Standalone EMA readiness is not assessed for weekly charts. Features must not automatically download longer history; a future ingestion enhancement can enable explicit longer lookbacks.
 - Realized-volatility annualization is `sqrt(252)` for daily returns and `sqrt(52)` for weekly returns; persist the annualization convention.
 - For weekly bars, gap means this week's first-session open versus the previous completed week's close; volume/RVOL use weekly volumes. Period extrema remain calendar references: PWH/PWL for a weekly observation come from the preceding week. PMH/PML use the preceding completed month relative to that observation's week-end date, calculated directly from daily bars so month boundaries never require splitting a weekly candle approximately. Record calendar-level availability dates; week-end snapshots are known only at week close.
-- Weekly confirmed pivots use five weeks on each side by default and become known five weeks after the pivot. Prior-week/month levels and range anchors retain causal known-at dates. Weekly levels use the same verified split-only basis as current quote context, without dividend-factor conversion.
+- Weekly local confirmed pivots use five weeks on each side by default and become known five weeks after the pivot. Prior-week/month levels and range anchors retain causal known-at dates. Weekly levels use the same verified split-only basis as current quote context, without dividend-factor conversion.
 
 Planned CLI: add `--timeframe daily|weekly|both` to compute and status, default `daily`; `both` calculates/persists independent results. Historical `--since` filters by each timeframe's completed-bar date and still loads sufficient preceding inputs. Reports distinguish latest daily session, latest completed week, per-timeframe freshness and partial results. Weekly output schemas omit standalone EMA fields; they are excluded by scope, not missing or warming up.
 
@@ -78,7 +78,7 @@ This brings a limited, strategy-neutral price-level subset into Milestone 3. It 
 | PWH / PWL | Maximum high / minimum low of the preceding completed Monday–Sunday exchange-local calendar week |
 | PMH / PML | Maximum high / minimum low of the preceding completed calendar month |
 | Confirmed swing highs/lows | Configurable strict pivots; default 5 sessions on each side; high greater than all 10 surrounding highs, low less than all surrounding lows. Ties do not qualify |
-| Dealing-range anchors | Latest confirmed high and latest confirmed low, each with pivot and confirmation session; require high>low and both anchors in current contiguous price segment |
+| Dealing-range anchors | Separate 50-bar trailing swing algorithm (50 daily bars or 50 weekly bars), independent of five-bar local pivots; retain origin, confirmation and current-extremum dates; require initialized high>low in current contiguous segment |
 | Equilibrium | `(range_high+range_low)/2` |
 | Range position | `100*(C-range_low)/(range_high-range_low)`, unclamped; below 0 / above 100 explicitly out of range |
 | Discount/premium classification | Below midpoint: DISCOUNT; above: PREMIUM; equality: EQUILIBRIUM; additionally report BELOW_RANGE / ABOVE_RANGE |
@@ -94,7 +94,7 @@ Previous week/month levels use only the preceding completed period, never a roll
 
 A 5-left/5-right pivot requires 11 valid sessions and becomes known only after the fifth right-hand session closes. Store both `pivot_session` and `confirmed_session`; never backdate its availability to its visually plotted origin. Changing the pivot width changes configuration fingerprints. No future-confirmed pivot can influence earlier snapshots.
 
-On each session, update range anchors only from newly confirmed pivots. Retain anchor IDs/dates and calculation version. Until a valid pair exists, range outputs remain unavailable; do not substitute arbitrary rolling extrema. If close moves outside the range, report that fact without clipping or secretly changing anchors. Breaks do not predict future support/resistance behavior.
+On each session, extend initialized range high/low with current high/low. A separate swing detector examines the candle 50 bars ago against the following 50 bars. A high strictly above those subsequent highs selects bearish leg 0; otherwise a low strictly below those subsequent lows selects bullish leg 1; otherwise retain the leg. Initialize leg at 0; only a leg transition confirms a swing and resets that side's trailing extreme to the earlier candle. Never reset the opposite side to a recent local pivot. Store swing origin and confirmation dates separately from later trailing-extremum dates. Reset state after gaps/invalid prices. Range outputs require both initialized sides and high>low; no arbitrary fallback. Use `feature_range_swing_length=50` independently of `feature_pivot_width=5`. Current bars may extend the range, and those extensions are known at their close.
 
 Use the same verified split-only, dividend-unadjusted OHLC basis as the other features. Levels are already on that price basis; do not convert them using dividend-adjustment factors. Split/action or OHLC revisions can alter reconstructed levels; retain superseded observations.
 
@@ -226,7 +226,7 @@ Optimized recursive checkpoints are deferred. Transactions commit per security; 
 
 ### Task 5 — Price levels, range zones and support/resistance
 
-**Files:** create `features/levels.py`, `tests/test_feature_levels.py`; extend FeatureConfig and typed contracts with pivot width (5), candidate age (252) and display-band parameters.
+**Files:** create `features/levels.py`, `tests/test_feature_levels.py`; extend FeatureConfig and typed contracts with local pivot width (5), range swing length (50), candidate age (252) and display-band parameters.
 
 **Interfaces:** consume prepared adjusted OHLC, current ATR and exchange sessions; produce dated levels, provenance, range bands, nearest candidates and interactions as defined above.
 
@@ -277,3 +277,7 @@ Complete when every inventory output has a typed value/state, offline commands w
 The [Fidelity indicator guide](https://www.fidelity.com/learning-center/trading-investing/technical-analysis/technical-indicator-guide) provides background on standard indicator families. The exact adjustment, initialization, convergence, event and missing-data rules above are TradeRadar v1 design choices; reference fixtures must pin those choices rather than assume another library's defaults match.
 
 Validation: full offline suite, Ruff and strict mypy passed; daily/weekly broad computation covered 1,710 current basic PASS securities without errors. Partial features remain explicitly reported for short histories or undefined inputs.
+
+Corrective implementation: separate 50-bar trailing swing ranges from five-bar local support/resistance candidates. Validate AAPL against the supplied daily screenshot; order-block boxes remain outside this correction. Calculation version changes to preserve prior results.
+
+Correction acceptance: causal leg transitions, trailing extensions, missing/uninitialized anchors and gap resets; local pivot width must not alter dealing-range selection. Compare AAPL daily range high/low and all three bands against chart evidence, preserving old snapshots under their prior calculation versions.

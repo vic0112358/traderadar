@@ -11,6 +11,53 @@ from .inputs import prepare_inputs
 from .trend import missing, ready
 
 
+def range_anchors(prices: Sequence[FeatureBar], config: FeatureConfig) -> dict[str, dict[str, Any]]:
+    """Track causal trailing extremes, resetting only on confirmed swing-leg changes.
+
+    The caller supplies one contiguous valid price segment. A swing at i-N is
+    confirmed against the following N bars, with high taking precedence over low.
+    Initial leg 0 means the first qualifying high does not initialize an anchor.
+    """
+    anchors: dict[str, dict[str, Any]] = {}
+    leg = 0
+    length = config.range_swing_length
+    for i, bar in enumerate(prices):
+        for side, anchor in anchors.items():
+            value = getattr(bar, side)
+            if value >= anchor["price"] if side == "high" else value <= anchor["price"]:
+                anchor.update(
+                    price=value,
+                    extreme_session=bar.session_date.isoformat(),
+                    extreme_known_at=bar.session_date.isoformat(),
+                )
+        if i < length:
+            continue
+        origin = prices[i - length]
+        following = prices[i - length + 1 : i + 1]
+        next_leg = leg
+        if cast(float, origin.high) > max(cast(float, b.high) for b in following):
+            next_leg = 0
+        elif cast(float, origin.low) < min(cast(float, b.low) for b in following):
+            next_leg = 1
+        if next_leg == leg:
+            continue
+        leg = next_leg
+        side = "low" if leg == 1 else "high"
+        anchors[side] = dict(
+            source=f"range_swing_{side}",
+            price=getattr(origin, side),
+            original_price=getattr(origin, side),
+            price_basis=config.adjustment_version,
+            pivot_session=origin.session_date.isoformat(),
+            confirmed_session=bar.session_date.isoformat(),
+            known_at=bar.session_date.isoformat(),
+            extreme_session=origin.session_date.isoformat(),
+            extreme_known_at=bar.session_date.isoformat(),
+            swing_length=length,
+        )
+    return anchors
+
+
 def levels(
     prices: list[FeatureBar],
     daily: Sequence[FeatureBar],
@@ -27,6 +74,8 @@ def levels(
             "pml",
             "confirmed_high",
             "confirmed_low",
+            "range_anchor_high",
+            "range_anchor_low",
             "range_high",
             "range_low",
             "equilibrium",
@@ -76,6 +125,7 @@ def levels(
             candidate: dict[str, Any] = dict(
                 source_id=key,
                 source=key,
+                level_type="PRIOR_PERIOD_REFERENCE",
                 price=extreme,
                 original_price=extreme,
                 price_basis=config.adjustment_version,
@@ -105,6 +155,7 @@ def levels(
             candidate = dict(
                 source_id=f"pivot_{side}_{b.session_date}",
                 source=f"pivot_{side}",
+                level_type="PIVOT_REFERENCE",
                 price=value,
                 original_price=value,
                 price_basis=config.adjustment_version,
@@ -122,8 +173,15 @@ def levels(
             if side in anchors
             else missing(count, left + right + 1, "NO_CONFIRMED_PIVOT")
         )
-    high = anchors.get("high", {}).get("price")
-    low = anchors.get("low", {}).get("price")
+    trailing = range_anchors(prices, config)
+    for side in ("high", "low"):
+        out["range_anchor_" + side] = (
+            ready(trailing[side], count, config.range_swing_length + 1)
+            if side in trailing
+            else missing(count, config.range_swing_length + 1, "NO_CONFIRMED_RANGE_SWING")
+        )
+    high = trailing.get("high", {}).get("price")
+    low = trailing.get("low", {}).get("price")
     if high is not None and low is not None and high > low:
         midpoint = (high + low) / 2
         close = current.close
@@ -158,7 +216,7 @@ def levels(
                 },
             ),
         ]:
-            out[key] = ready(value, count)
+            out[key] = ready(value, count, config.range_swing_length + 1)
     else:
         for key in (
             "range_high",
@@ -168,7 +226,7 @@ def levels(
             "range_classification",
             "range_bands",
         ):
-            out[key] = missing(count, left + right + 1, "NO_VALID_RANGE", "UNDEFINED")
+            out[key] = missing(count, config.range_swing_length + 1, "NO_VALID_RANGE", "UNDEFINED")
     close = current.close
     assert close is not None
     for c in candidates:
