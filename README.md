@@ -12,6 +12,15 @@ Options, recommendation tracking and scheduling come later.
 volume breakouts, first EMA50 bounces and EMA100/EMA200 bounces.
 Shock Recovery (C) is deferred until news and LLM sentiment intelligence.
 
+## Repository
+
+Pushes go to `vic0112358/traderadar`. Set `origin` to the `github-vic0112358`
+SSH alias before pushing:
+
+```bash
+git remote set-url origin git@github-vic0112358:vic0112358/traderadar.git
+```
+
 ## Setup
 
 Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/). Run from this repository:
