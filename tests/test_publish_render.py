@@ -289,3 +289,29 @@ def test_sanitize_label():
     assert sanitize_label("../x") == "x"
     assert sanitize_label("Full Universe!") == "full-universe"
     assert len(sanitize_label("a" * 80)) == 40
+
+
+def test_company_name_in_tables_and_chart_header(tmp_path: Path):
+    row = _row()
+    row.company = "Apple"
+    row.company_full = "Apple Inc. Common Stock"
+    render_day(_model([row]), tmp_path / "days" / "d", _charts())
+    render_root(["d"], tmp_path)
+    day = (tmp_path / "days" / "d" / "index.html").read_text()
+    assert '<th data-sort="">Company</th>' in day
+    assert '<span title="Apple Inc. Common Stock">Apple</span>' in day
+    assert day.index("AAPL") < day.index(">Apple<") < day.index("long_call")
+    assert (
+        '<h2 class="company">Apple</h2>'
+        in (tmp_path / "days" / "d" / "charts" / "aapl.html").read_text()
+    )
+    assert ">Apple<" in (tmp_path / "index.html").read_text()
+    data = json.loads((tmp_path / "days" / "d" / "data.json").read_text())
+    assert data["rows"][0]["company"] == "Apple"
+
+
+def test_missing_company_falls_back_to_symbol(tmp_path: Path):
+    render_day(_model([_row("MSFT")]), tmp_path, _charts())
+    html = (tmp_path / "index.html").read_text()
+    assert '<td><span title="MSFT">MSFT</span></td>' in html
+    assert '<h2 class="company">MSFT</h2>' in (tmp_path / "charts" / "aapl.html").read_text()

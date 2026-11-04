@@ -97,3 +97,25 @@ def test_watch_state_is_per_setup_for_same_security():
     model = build_day_model(report({"CORE": [a, b]}), manifest(), states, {})
     assert [r.watch_state for r in model.rows] == ["WATCHING", "DEVELOPING"]
     assert model.disclaimer == "Technical screening output only. Not investment advice."
+
+
+def test_short_name_examples():
+    from traderadar.publish.model import short_name
+
+    assert short_name("Atlassian Corporation  - Class A Common Stock") == "Atlassian Corporation"
+    assert short_name("Humana Inc. Common Stock") == "Humana"
+    assert short_name("The Kraft Heinz Company Common Stock") == "The Kraft Heinz Company"
+    assert short_name("Foo Holdings, Inc. Ordinary Shares") == "Foo Holdings"
+    assert short_name("Common Stock") == "Common Stock"  # stripping would leave nothing
+    assert short_name("Corporation") == "Corporation"
+    assert short_name(None) is None and short_name("  ") is None
+
+
+def test_day_model_carries_company_names():
+    c = candidate(1, "AAA")
+    model = build_day_model(
+        report({"CORE": [c]}), manifest(), {}, {}, {1: "Humana Inc. Common Stock"}
+    )
+    assert model.rows[0].company == "Humana"
+    assert model.rows[0].company_full == "Humana Inc. Common Stock"
+    assert build_day_model(report({"CORE": [c]}), manifest(), {}, {}).rows[0].company is None

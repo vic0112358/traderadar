@@ -120,8 +120,13 @@ def _row_html(row: DayRow, prefix: str = "") -> str:
     score = _fmt(row.score)
     if row.score_max is not None:
         score = f"{score} / {_fmt(row.score_max)}"
+    shown = row.company or row.symbol
+    company = (
+        f'<span title="{escape(row.company_full or shown, quote=True)}">{escape(shown)}</span>'
+    )
     cells = [
         symbol,
+        company,
         escape(row.setup),
         escape(row.profile),
         escape(row.state),
@@ -132,7 +137,7 @@ def _row_html(row: DayRow, prefix: str = "") -> str:
     cls = "" if row.chart_path else ' class="nochart"'
     tds = "".join(
         f'<td data-v="{_fmt(row.score)}">{c}</td>'
-        if i == 5 and row.score is not None
+        if i == 6 and row.score is not None
         else f"<td>{c}</td>"
         for i, c in enumerate(cells)
     )
@@ -176,7 +181,7 @@ def _table_html(rows: list[DayRow], prefix: str = "") -> str:
         '<div style="overflow-x:auto"><table class="sortable"><thead><tr>'
         + "".join(
             f'<th data-sort="">{h}</th>'
-            for h in ("Symbol", "Setup", "Profile", "State", "Phase", "Score", "Watch")
+            for h in ("Symbol", "Company", "Setup", "Profile", "State", "Phase", "Score", "Watch")
         )
         + "</tr></thead>"
         f"<tbody>\n{body}\n</tbody></table></div>"
@@ -259,6 +264,7 @@ def _render_chart(
     }
     html = _template("chart.html").substitute(
         symbol=escape(row.symbol),
+        company=escape(row.company or row.symbol),
         setup=escape(row.setup),
         session=escape(model.session),
         disclaimer=escape(model.disclaimer),

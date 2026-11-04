@@ -55,6 +55,23 @@ def _watch_states(session) -> dict[tuple[int, str], str]:
     return states
 
 
+def _company_names(session) -> dict[int, str]:
+    """Stored names of active universe members, keyed by security id (first non-empty wins)."""
+    from traderadar.db.models import Security, UniverseMembership
+
+    query = (
+        select(UniverseMembership.security_id, UniverseMembership.name)
+        .join(Security, Security.id == UniverseMembership.security_id)
+        .where(UniverseMembership.active.is_(True), UniverseMembership.name.is_not(None))
+        .order_by(UniverseMembership.id)
+    )
+    names: dict[int, str] = {}
+    for security_id, name in session.execute(query):
+        if name.strip():
+            names.setdefault(security_id, name)
+    return names
+
+
 def publish_scan(
     settings: Settings,
     scan_id: str,
@@ -76,6 +93,7 @@ def publish_scan(
     try:
         with session_scope(engine) as session:
             watch_states = _watch_states(session)
+            names = _company_names(session)
             charts: dict[tuple[int, str], ChartSeries] = {}
             for candidates in report.ranked_candidates.values():
                 for c in candidates:
@@ -88,7 +106,7 @@ def publish_scan(
     finally:
         engine.dispose()
 
-    model = build_day_model(report, manifest, watch_states, charts)
+    model = build_day_model(report, manifest, watch_states, charts, names)
     model.label = slug or None
     if slug:
         build_dir = build_dir / folder

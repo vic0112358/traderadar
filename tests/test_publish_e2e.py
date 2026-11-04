@@ -7,7 +7,7 @@ from test_publish_model import candidate, manifest, report
 
 from traderadar.config import Settings
 from traderadar.db.database import create_db_engine, session_scope, upgrade_database
-from traderadar.db.models import FeatureObservation, Security
+from traderadar.db.models import FeatureObservation, Security, UniverseMembership
 from traderadar.publish.charts import chart_filename
 from traderadar.publish.model import DISCLAIMER
 from traderadar.publish.service import _scan_provider, publish_scan
@@ -38,6 +38,16 @@ def _seed(database: Path) -> None:
             ]
         )
         session.flush()
+        session.add(
+            UniverseMembership(
+                security_id=1,
+                source="test",
+                active=True,
+                name="Atlassian Corporation  - Class A Common Stock",
+                first_seen_at="2026-10-01",
+                last_seen_at="2026-10-15",
+            )
+        )
         for security_id, ready in ((1, False), (2, True)):
             for day in (date(2026, 10, 14), date(2026, 10, 15)):
                 session.add(
@@ -87,6 +97,7 @@ def test_publish_scan_builds_a_complete_local_site(
 
     rows = json.loads((build / "data.json").read_text())["rows"]
     assert [r["symbol"] for r in rows] == ["AAA", "BRK.B"]
+    assert [r["company"] for r in rows] == ["Atlassian Corporation", None]
     assert all(r["chart_path"] and (build / r["chart_path"]).exists() for r in rows)
     warmup_page = (build / rows[0]["chart_path"]).read_text()
     assert '"ema200": [null, null]' in warmup_page  # WARMUP is a gap, not a zero line

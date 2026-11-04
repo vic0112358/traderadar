@@ -15,6 +15,32 @@ def sanitize_label(label: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")[:40].strip("-")
 
 
+_SUFFIXES = re.compile(
+    r"(\s*-\s*|\s+)(Class\s+[A-Z]\s+)?(Common\s+Stock|Ordinary\s+Shares?|Capital\s+Stock)\s*$"
+    r"|(\s*-\s*|\s+)Class\s+[A-Z]\s*$",
+    re.IGNORECASE,
+)
+_ENTITY = re.compile(r"(,\s*|\s+)(Inc\.?|Incorporated|Corporation|Corp\.?)\s*$", re.IGNORECASE)
+
+
+def short_name(full: str | None) -> str | None:
+    """Drop trailing share-class/listing phrases and Inc./Corporation; never return empty."""
+    if not full or not full.strip():
+        return None
+    name = " ".join(full.split())
+    previous = None
+    while previous != name:
+        previous = name
+        name = _SUFFIXES.sub("", name).strip(" -,")
+        # Keep "Corporation" when it is the only word left after the first word.
+        match = _ENTITY.search(name)
+        if match and match.start() > 0 and " " in name[: match.start()].strip():
+            name = name[: match.start()].strip(" ,")
+        elif match and match.start() > 0 and match.group(2).lower().startswith("inc"):
+            name = name[: match.start()].strip(" ,")
+    return name or " ".join(full.split())
+
+
 @dataclass
 class DayRow:
     symbol: str
@@ -26,6 +52,8 @@ class DayRow:
     score_max: float | None
     watch_state: str | None
     chart_path: str | None
+    company: str | None = None
+    company_full: str | None = None
     components: list[dict] = field(default_factory=list)
     entry_timing: dict = field(default_factory=dict)
     levels: dict = field(default_factory=dict)
@@ -45,6 +73,7 @@ def build_day_model(
     manifest: ScanManifest,
     watch_states: dict[tuple[int, str], str],
     charts: dict[tuple[int, str], ChartSeries],
+    names: dict[int, str] | None = None,
 ) -> DayModel:
     """Rows follow ranked group order; watch_states and charts key on (security_id, setup)."""
     rows: list[DayRow] = []
@@ -63,6 +92,8 @@ def build_day_model(
             rows.append(
                 DayRow(
                     symbol=c.symbol,
+                    company=short_name((names or {}).get(c.security_id)),
+                    company_full=(names or {}).get(c.security_id),
                     setup=setup,
                     profile=c.profile.value,
                     state=c.state.value,
