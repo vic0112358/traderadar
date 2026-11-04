@@ -5,8 +5,11 @@ security identities, tests, and CI. Future modules are introduced as needed.
 
 1. **Universe and cache:** listings, batched OHLCV ingestion, safe incremental
    updates, freshness, and partial-failure recovery.
-2. **Shared technical engine:** dated and versioned indicators, revisions, and
-   reference calculations.
+2. **Shared technical engine (Milestone 3):** offline cached-bar computation,
+   per-feature readiness independent of basic eligibility and general history
+   readiness, available short-window outputs for recent-only securities, versioned
+   snapshots, adjustment/warm-up contracts, and revision-aware recomputation.
+   See [revised scope](milestone-3.md).
 3. **Long-call screening:** typed strategy contracts, distinct scores, explainable
    ranking, and immutable signal-time evidence.
 4. **Opportunity monitoring:** seven-calendar-day watches, persistent observations,
@@ -28,4 +31,5 @@ and cron remain deferred.
 
 Milestone 2 implementation: see [ingestion](ingestion.md) for completed universe,
 cache and failure-recovery behavior. Milestone 3 is the next feature milestone;
-its indicator adjustment convention remains a separate design decision.
+its indicator adjustment, initialization and warm-up conventions must be settled
+before implementation. Generic history READY does not certify every indicator.
