@@ -17,7 +17,7 @@ from traderadar.publish.git import (
     ensure_worktree,
     publish_commit_and_push,
 )
-from traderadar.publish.model import build_day_model
+from traderadar.publish.model import build_day_model, sanitize_label
 from traderadar.publish.render import render_day, render_root
 from traderadar.reports.export import load_scan
 
@@ -56,10 +56,20 @@ def _watch_states(session) -> dict[tuple[int, str], str]:
 
 
 def publish_scan(
-    settings: Settings, scan_id: str, build_dir: Path, *, push: bool, repo: Path
+    settings: Settings,
+    scan_id: str,
+    build_dir: Path,
+    *,
+    push: bool,
+    repo: Path,
+    label: str | None = None,
 ) -> PublishResult:
     manifest, report = load_scan(settings.data_dir, scan_id)
     day = manifest.expected_session.isoformat()
+    slug = sanitize_label(label) if label is not None else ""
+    if label is not None and not slug:
+        raise PublishError(f"label {label!r} has no letters or digits")
+    folder = f"{day}-{slug}" if slug else day
 
     provider = _scan_provider()
     engine = create_db_engine(settings.database_path, settings.busy_timeout_ms)
@@ -79,6 +89,9 @@ def publish_scan(
         engine.dispose()
 
     model = build_day_model(report, manifest, watch_states, charts)
+    model.label = slug or None
+    if slug:
+        build_dir = build_dir / folder
     by_path = {
         f"charts/{chart_filename(c.symbol, c.setup.value)}": charts[(c.security_id, c.setup.value)]
         for candidates in report.ranked_candidates.values()
@@ -90,7 +103,7 @@ def publish_scan(
         # Local preview only: gh-pages is not touched, so nothing can be pushed later by accident.
         render_day(model, build_dir, by_path)
         return PublishResult(
-            day=day, rows=len(model.rows), charts=len(charts), commit=None, build_dir=build_dir
+            day=folder, rows=len(model.rows), charts=len(charts), commit=None, build_dir=build_dir
         )
 
     worktree = settings.data_dir / "publish" / "gh-pages-worktree"
@@ -99,10 +112,10 @@ def publish_scan(
         raise PublishError(f"gh-pages worktree {worktree} has uncommitted changes; clean it first")
 
     render_day(model, build_dir, by_path)
-    copy_day(build_dir, worktree, day)
+    copy_day(build_dir, worktree, folder)
     days = sorted(p.name for p in (worktree / "days").iterdir() if p.is_dir())
     render_root(days, worktree)
-    commit = publish_commit_and_push(worktree, day, push)
+    commit = publish_commit_and_push(worktree, folder, push)
     return PublishResult(
-        day=day, rows=len(model.rows), charts=len(charts), commit=commit, build_dir=build_dir
+        day=folder, rows=len(model.rows), charts=len(charts), commit=commit, build_dir=build_dir
     )

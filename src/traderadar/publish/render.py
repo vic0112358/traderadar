@@ -321,6 +321,7 @@ def render_day(
     html = _template("day.html").substitute(
         scan_id=escape(model.scan_id),
         session=escape(model.session),
+        label=f" ({escape(model.label)})" if model.label else "",
         disclaimer=escape(model.disclaimer),
         table=_table_html(model.rows),
         sort=_template("sort.html").template,
@@ -339,28 +340,40 @@ def _load_latest(out_dir: Path, day: str) -> DayModel | None:
         session=data["session"],
         rows=[DayRow(**r) for r in data["rows"]],
         disclaimer=data.get("disclaimer", DISCLAIMER),
+        label=data.get("label"),
     )
 
 
 def render_root(days: list[str], out_dir: Path) -> None:
-    """Write the root index.html: the latest day's table plus links to earlier days.
+    """Write the root index.html: the newest folder's table plus links to every folder.
 
-    The latest day's rows are read from out_dir/days/<latest>/data.json.
+    days are folder names under out_dir/days (<day> or <day>-<label>), newest first by
+    session date then by when the folder was written.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
-    ordered = sorted(days, reverse=True)
+
+    def written(folder: str) -> float:
+        data = out_dir / "days" / folder / "data.json"
+        return data.stat().st_mtime if data.is_file() else 0.0
+
+    ordered = sorted(days, key=lambda d: (d[:10], written(d), d), reverse=True)
     latest = ordered[0] if ordered else None
     model = _load_latest(out_dir, latest) if latest else None
     table = _table_html(model.rows, f"days/{latest}/") if model else "<p>No scans yet.</p>"
-    items = "\n".join(
-        f'<li><a href="days/{escape(d, quote=True)}/index.html">{escape(d)}</a></li>'
-        for d in ordered[1:]
-    )
+    items = []
+    for folder in ordered:
+        loaded = _load_latest(out_dir, folder)
+        label = f" ({escape(loaded.label)})" if loaded and loaded.label else ""
+        href = escape(f"days/{folder}/index.html", quote=True)
+        items.append(f'<li><a href="{href}">{escape(folder)}</a>{label}</li>')
+    heading = escape(latest or "")
+    if model and model.label:
+        heading += f" ({escape(model.label)})"
     html = _template("root.html").substitute(
-        session=escape(latest or ""),
+        session=heading,
         table=table,
         sort=_template("sort.html").template,
         disclaimer=escape(DISCLAIMER),
-        days=items,
+        days="\n".join(items),
     )
     (out_dir / "index.html").write_text(html, encoding="utf-8")

@@ -1,5 +1,6 @@
 """Site model for a published scan day (pure data; no I/O)."""
 
+import re
 from dataclasses import dataclass, field
 
 from traderadar.publish.charts import ChartSeries, chart_filename
@@ -7,6 +8,11 @@ from traderadar.reports.contracts import ScanManifest
 from traderadar.strategies.contracts import ScanReport
 
 DISCLAIMER = "Technical screening output only. Not investment advice."
+
+
+def sanitize_label(label: str) -> str:
+    """Lowercase, non-alphanumerics to '-', trimmed, at most 40 characters."""
+    return re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")[:40].strip("-")
 
 
 @dataclass
@@ -31,6 +37,7 @@ class DayModel:
     session: str
     rows: list[DayRow] = field(default_factory=list)
     disclaimer: str = DISCLAIMER
+    label: str | None = None
 
 
 def build_day_model(

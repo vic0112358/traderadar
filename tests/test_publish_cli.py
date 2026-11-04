@@ -146,5 +146,51 @@ def test_outside_git_repository_is_configuration_error(
 def test_cli_help_lists_publish_options() -> None:
     result = CliRunner().invoke(app, ["publish", "--help"])
     assert result.exit_code == 0
-    for option in ("--scan-id", "--build-dir", "--no-push"):
+    for option in ("--scan-id", "--build-dir", "--no-push", "--label"):
         assert option in result.output
+
+
+def test_two_labels_same_day_keep_both_folders(
+    repo_cwd: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work, origin = repo_cwd
+    runner = CliRunner()
+    assert runner.invoke(app, ["init"]).exit_code == 0
+    monkeypatch.setattr(
+        "traderadar.publish.service.load_scan",
+        lambda data_dir, scan_id: (manifest(), report({"CORE": [candidate(1, "AAA")]})),
+    )
+
+    def publish(label: str):
+        return runner.invoke(
+            app,
+            ["--format", "json", "publish", "--scan-id", "scan-1", "--build-dir",
+             str(tmp_path / "b"), "--label", label],
+        )  # fmt: skip
+
+    short, full = publish("Shortlist"), publish("../x")
+    assert short.exit_code == 0 and full.exit_code == 0, (short.output, full.output)
+    assert json.loads(short.stdout)["day"] == "2026-10-15-shortlist"
+    assert json.loads(full.stdout)["day"] == "2026-10-15-x"
+    tree = _git(origin, "ls-tree", "-r", "--name-only", "gh-pages")
+    assert "days/2026-10-15-shortlist/index.html" in tree
+    assert "days/2026-10-15-x/index.html" in tree
+    root = _git(origin, "show", "gh-pages:index.html")
+    assert "days/2026-10-15-shortlist/index.html" in root
+    assert "days/2026-10-15-x/index.html" in root
+    assert (tmp_path / "b" / "2026-10-15-x" / "index.html").exists()
+
+
+def test_label_without_alphanumerics_is_refused(
+    repo_cwd: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = CliRunner()
+    assert runner.invoke(app, ["init"]).exit_code == 0
+    monkeypatch.setattr(
+        "traderadar.publish.service.load_scan",
+        lambda data_dir, scan_id: (manifest(), report({})),
+    )
+    result = runner.invoke(
+        app, ["--format", "json", "publish", "--scan-id", "s", "--no-push", "--label", "///"]
+    )
+    assert result.exit_code == 1

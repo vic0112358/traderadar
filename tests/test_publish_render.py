@@ -76,8 +76,9 @@ def test_root_shows_latest_table_and_earlier_days(tmp_path: Path):
     html = (tmp_path / "index.html").read_text()
     assert 'href="days/2026-11-03/charts/aapl.html"' in html
     assert "MSFT" in html
+    assert html.index("2026-11-03/index.html") < html.index("2026-11-02/index.html")
     assert html.index("2026-11-02/index.html") < html.index("2026-10-30/index.html")
-    assert 'href="days/2026-11-03/index.html"' not in html
+    assert 'href="days/2026-11-03/index.html"' in html  # every folder is listed
 
 
 def test_html_escapes_symbol_and_setup(tmp_path: Path):
@@ -263,3 +264,28 @@ def test_entry_timing_line_styles(tmp_path: Path):
     assert layout["ema20_entry_timing_invalidation_price"]["style"] == 2
     assert layout["ema20_entry_timing_target_price"]["style"] == 1
     assert layout["ema20_entry_timing_reference_price"]["scale"] is None
+
+
+def test_labelled_folder_layout_and_title(tmp_path: Path):
+    model = _model()
+    model.label = "full"
+    day = tmp_path / "days" / "2026-11-03-full"
+    render_day(model, day, _charts())
+    render_root(["2026-11-03-full"], tmp_path)
+    assert "(full)" in (day / "index.html").read_text()
+    assert "<title>Scan 2026-11-03 (full)</title>" in (day / "index.html").read_text()
+    root = (tmp_path / "index.html").read_text()
+    assert 'href="days/2026-11-03-full/charts/aapl.html"' in root and "(full)" in root
+    for page in (tmp_path / "index.html", *day.rglob("*.html")):
+        for ref in re.findall(r'(?:href|src)="([^"#]+)"', page.read_text()):
+            target = (page.parent / ref).resolve()
+            target = target / "index.html" if target.is_dir() else target
+            assert target.is_file(), f"{page.name}: {ref}"
+
+
+def test_sanitize_label():
+    from traderadar.publish.model import sanitize_label
+
+    assert sanitize_label("../x") == "x"
+    assert sanitize_label("Full Universe!") == "full-universe"
+    assert len(sanitize_label("a" * 80)) == 40

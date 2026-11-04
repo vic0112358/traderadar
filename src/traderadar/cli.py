@@ -569,6 +569,9 @@ def publish(
     no_push: bool = typer.Option(
         False, "--no-push", help="Render locally only; do not touch gh-pages."
     ),
+    label: str | None = typer.Option(
+        None, "--label", help="Publish to days/<day>-<label> so several scans can share a day."
+    ),
 ) -> None:
     """Render a saved scan and publish it to the gh-pages branch."""
     options: Options = ctx.obj
@@ -579,7 +582,9 @@ def publish(
         try:
             settings = _settings(options)
             target = build_dir or settings.data_dir / "publish" / scan_id
-            result = publish_scan(settings, scan_id, target, push=not no_push, repo=_git_root())
+            result = publish_scan(
+                settings, scan_id, target, push=not no_push, repo=_git_root(), label=label
+            )
         except PublishError as exc:
             raise OSError(str(exc)) from exc
         _emit(
