@@ -41,6 +41,12 @@ def parse_directory(text: str, *, nasdaq: bool) -> list[Listing]:
             continue
         name = row["Security Name"]
         is_etf = row["ETF"] == "Y"
+        # Warrants and packaged units often mention the underlying common stock.
+        # Exclude those instruments before matching supported equity descriptions.
+        if not is_etf and re.search(
+            r"\bwarrants?\b|\bunits?\s*,?\s*each\s+consisting\b", name, re.IGNORECASE
+        ):
+            continue
         # The non-ETF directory includes warrants, units, preferred shares and notes.
         if not is_etf and not re.search(
             r"\b(common stock|ordinary shares|common shares|american depositary shares|"

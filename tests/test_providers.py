@@ -99,6 +99,50 @@ def test_american_depositary_equity_is_supported():
     assert parse_directory(source, nasdaq=True)[0].symbol == "ABC"
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Amprius Technologies, Inc. Warrants to purchase one share of Common Stock",
+        "Idaho Copper Corporation Common Stock Purchase Warrant",
+        "Presidio Property Trust, Inc. - Series A Common Stock Purchase Warrants",
+        "New America Acquisition I Corp. Units, each consisting of one share of "
+        "Class A Common Stock and one-half of one redeemable warrant",
+        "Example Units, each consisting of one Ordinary Shares and one right",
+    ],
+)
+@pytest.mark.parametrize("nasdaq", [True, False])
+def test_underlying_equity_description_does_not_admit_warrants_or_package_units(name, nasdaq):
+    header = HEADER if nasdaq else "ACT Symbol|Security Name|Exchange|Test Issue|ETF"
+    rows = (
+        [f"BAD|{name}|Q|N|N|100|N|N", "KEEP|Keep Common Stock|Q|N|N|100|N|N"]
+        if nasdaq
+        else [f"BAD|{name}|N|N|N", "KEEP|Keep Common Stock|N|N|N"]
+    )
+    source = "\n".join([header, *rows, "File Creation Time: 1010202617:03"])
+    assert [item.symbol for item in parse_directory(source, nasdaq=nasdaq)] == ["KEEP"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Preferred Bank - Common Stock",
+        "First Trust Intermediate Duration Preferred & Income Fund Common Shares",
+        "Banco Santander Brasil SA American Depositary Shares, each representing one unit",
+        "Coca Cola Femsa American Depositary Shares, each representing 10 Units "
+        "(each Unit consists of 3 Series B Shares and 5 Series L Shares)",
+    ],
+)
+def test_valid_equity_names_with_preferred_or_unit_words_are_retained(name):
+    source = SOURCE.replace("ABC Common Stock", name)
+    assert parse_directory(source, nasdaq=True)[0].symbol == "ABC"
+
+
+@pytest.mark.parametrize("name", ["Preferred Income ETF", "Physical Copper Trust Units"])
+def test_preferred_and_unit_etfs_are_retained(name):
+    source = SOURCE.replace("Some Fund ETF", name)
+    assert parse_directory(source, nasdaq=True)[1].symbol == "ETF"
+
+
 @pytest.mark.parametrize("name", ["Short Duration Bond ETF", "Ultra Short-Term Bond ETF"])
 def test_bond_duration_words_do_not_confirm_direction_or_leverage(name):
     source = SOURCE.replace("Some Fund ETF", name)
