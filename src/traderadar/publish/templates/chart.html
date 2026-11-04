@@ -71,6 +71,16 @@ $notice
       return s;
     });
   });
+  var smcLines = data.smc.lines.map(function (ln) {
+    var s = chart.addSeries(LC.LineSeries, {
+      color: ln.color, lineWidth: 1, lineStyle: ln.style, priceLineVisible: false,
+      lastValueVisible: false, crosshairMarkerVisible: false, visible: data.visible.indexOf("SMC") >= 0
+    }, 0);
+    s.setData([{ time: ln.start, value: ln.price }, { time: ln.end, value: ln.price }]);
+    return s;
+  });
+  layers["SMC"] = smcLines;
+  var markerPlugin = LC.createSeriesMarkers(candles, data.visible.indexOf("SMC") >= 0 ? data.smc.markers : []);
   try {
     var panes = chart.panes();
     var stretch = [5, 1.5, 1.5, 1.5];
@@ -80,6 +90,7 @@ $notice
     box.addEventListener("change", function () {
       var g = box.getAttribute("data-group");
       layers[g].forEach(function (s) { s.applyOptions({ visible: box.checked }); });
+      if (g === "SMC") { markerPlugin.setMarkers(box.checked ? data.smc.markers : []); }
       document.querySelectorAll("[data-legend]").forEach(function (el) {
         if (el.getAttribute("data-legend") === g) { el.hidden = !box.checked; }
       });

@@ -238,3 +238,18 @@ def test_side_panel_shows_smc_bias_text(tmp_path: Path):
     page = (tmp_path / "charts" / "aapl.html").read_text()
     assert "smc_structure_bias" in page and "BULLISH" in page
     assert '"smc_structure_bias": [' not in page
+
+
+def test_smc_markers_lines_and_toggle_rendered(tmp_path: Path):
+    series = ChartSeries(
+        dates=["2026-11-02", "2026-11-03"],
+        series={k: [1.0, 1.0] for k in SERIES_KEYS},
+        smc_markers=[{"time": "2026-11-02", "kind": "CHOCH", "direction": "BEARISH"}],
+        smc_lines=[{"kind": "EQL", "start": "2026-11-02", "end": "2026-11-03", "price": 9.5}],
+    )
+    render_day(_model([_row()]), tmp_path, {"charts/aapl.html": series})
+    page = (tmp_path / "charts" / "aapl.html").read_text()
+    assert '"text": "CHoCH"' in page and '"price": 9.5' in page
+    assert re.search(r'data-group="SMC"(?! checked)', page)
+    assert re.search(r'data-legend="SMC" hidden', page)
+    assert 'data-group="Levels and S/R"' in page

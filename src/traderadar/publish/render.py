@@ -20,7 +20,7 @@ from traderadar.publish.model import DISCLAIMER, DayModel, DayRow
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 LIBRARY = "lightweight-charts.standalone.production.js"
 # Groups drawn on the price scale; the rest get their own overlay scale in the page script.
-PRICE_SCALE_GROUPS = ("Trend", "Bollinger", "Levels and SMC")  # drawn on the price scale
+PRICE_SCALE_GROUPS = ("Trend", "Bollinger", "Levels and S/R")  # drawn on the price scale
 
 
 BOLLINGER_COLOR = "#7e57c2"
@@ -39,6 +39,24 @@ def _palette() -> dict[str, str]:
 
 
 COLORS = _palette()
+SMC_STYLE = {
+    "BOS": {"BULLISH": "#2e7d32", "BEARISH": "#c62828"},
+    "CHOCH": {"BULLISH": "#1565c0", "BEARISH": "#ef6c00"},
+    "INITIAL_BREAK": {"BULLISH": "#607d8b", "BEARISH": "#607d8b"},
+    "SWEEP": {"BULLISH": "#8e24aa", "BEARISH": "#8e24aa"},
+}
+SMC_LINE_COLORS = {"EQH": "#f9a825", "EQL": "#6d4c41", "BREAK": "#78909c"}
+SMC_LABELS = {"BOS": "BOS", "CHOCH": "CHoCH", "INITIAL_BREAK": "BRK", "SWEEP": "SWEEP"}
+SMC_LEGEND = (
+    ("BOS up", SMC_STYLE["BOS"]["BULLISH"]),
+    ("BOS down", SMC_STYLE["BOS"]["BEARISH"]),
+    ("CHoCH up", SMC_STYLE["CHOCH"]["BULLISH"]),
+    ("CHoCH down", SMC_STYLE["CHOCH"]["BEARISH"]),
+    ("SWEEP", SMC_STYLE["SWEEP"]["BULLISH"]),
+    ("EQH", SMC_LINE_COLORS["EQH"]),
+    ("EQL", SMC_LINE_COLORS["EQL"]),
+    ("break level", SMC_LINE_COLORS["BREAK"]),
+)
 CANDLE_UP, CANDLE_DOWN = "#26a69a", "#ef5350"
 
 
@@ -160,9 +178,10 @@ def _toggles_html() -> str:
             continue
         on = group in DEFAULT_VISIBLE_GROUPS
         name = escape(group, quote=True)
+        items = [(k, COLORS[k]) for k in keys] if keys else list(SMC_LEGEND)
         legend = "".join(
-            f'<span class="key"><i class="sw" style="background:{COLORS[k]}"></i>{escape(k)}</span>'
-            for k in keys
+            f'<span class="key"><i class="sw" style="background:{c}"></i>{escape(k)}</span>'
+            for k, c in items
         )
         parts.append(
             f'<div class="layer"><label><input type="checkbox" data-group="{name}"'
@@ -177,6 +196,34 @@ def _nav_html(prev: str | None, nxt: str | None) -> str:
     left = f'<a class="prev" href="{escape(prev, quote=True)}">&larr; Previous</a>' if prev else ""
     right = f'<a class="next" href="{escape(nxt, quote=True)}">Next &rarr;</a>' if nxt else ""
     return f'<nav class="ticker-nav">{left} {right}</nav>'
+
+
+def _smc_payload(series: ChartSeries) -> dict:
+    """Markers (BOS/CHoCH/SWEEP) and horizontal lines (EQH/EQL/break level) with styling."""
+    markers = []
+    for m in sorted(series.smc_markers, key=lambda m: m["time"]):
+        kind, direction = m["kind"], m.get("direction")
+        color = SMC_STYLE.get(kind, SMC_STYLE["BOS"]).get(direction, "#607d8b")
+        bullish = direction == "BULLISH"
+        markers.append(
+            {
+                "time": m["time"],
+                "position": "belowBar" if bullish else "aboveBar",
+                "shape": "arrowUp" if bullish else "arrowDown",
+                "color": color,
+                "text": SMC_LABELS.get(kind, str(kind)),
+            }
+        )
+    lines = [
+        {
+            **ln,
+            "color": SMC_LINE_COLORS.get(ln["kind"], "#78909c"),
+            "style": 2 if ln["kind"] == "BREAK" else 0,
+        }
+        for ln in series.smc_lines
+        if ln["start"] < ln["end"]  # a line needs two distinct times
+    ]
+    return {"markers": markers, "lines": lines}
 
 
 def _render_chart(
@@ -194,6 +241,7 @@ def _render_chart(
         "visible": list(DEFAULT_VISIBLE_GROUPS),
         "layout": _layout(),
         "colors": COLORS,
+        "smc": _smc_payload(series),
         "candle": {"up": CANDLE_UP, "down": CANDLE_DOWN},
     }
     html = _template("chart.html").substitute(

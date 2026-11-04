@@ -24,7 +24,7 @@ SERIES_GROUPS: dict[str, tuple[str, ...]] = {
         "macd_histogram",
     ),
     "Risk and volume": ("cmf", "rvol20", "rvol30"),
-    "Levels and SMC": (
+    "Levels and S/R": (
         "nearest_support",
         "nearest_resistance",
         "prior_swing_high",
@@ -33,6 +33,7 @@ SERIES_GROUPS: dict[str, tuple[str, ...]] = {
         "pmh",
         "pml",
     ),
+    "SMC": (),  # markers and lines built from stored events, not scalar series
     "Entry timing": (
         "ema20_entry_timing",
         "ema50_entry_timing",
@@ -60,6 +61,8 @@ class ChartSeries:
     dates: list[str] = field(default_factory=list)
     series: dict[str, list[float | None]] = field(default_factory=dict)
     smc_bias: str | None = None
+    smc_markers: list[dict] = field(default_factory=list)  # {time, kind, direction}
+    smc_lines: list[dict] = field(default_factory=list)  # {kind, start, end, price}
 
 
 def window_start(end: date, months: int = 6) -> date:
@@ -86,6 +89,54 @@ def _numeric(entry: Any, key: str = "") -> float | None:
     return float(value)
 
 
+def _ready_list(values: dict[str, Any], key: str) -> list[dict]:
+    entry = values.get(key)
+    if not isinstance(entry, dict) or entry.get("status") != "READY":
+        return []
+    items = entry.get("value")
+    return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+
+
+def _collect_smc(values: dict[str, Any], result: ChartSeries, seen: set[tuple]) -> None:
+    """Events are cumulative per snapshot: keep each once, on its own event_session bar."""
+    dates = set(result.dates)
+    first = result.dates[0] if result.dates else ""
+
+    def clip(day: str) -> str:
+        return max(day, first)
+
+    for key in ("smc_break_events", "smc_sweep_events"):
+        for ev in _ready_list(values, key):
+            day = ev.get("event_session")
+            kind = "SWEEP" if key == "smc_sweep_events" else ev.get("event_type")
+            ident = (key, day, kind, ev.get("direction"), ev.get("level"))
+            if day not in dates or ident in seen:
+                continue
+            seen.add(ident)
+            result.smc_markers.append({"time": day, "kind": kind, "direction": ev.get("direction")})
+            origin, level = ev.get("origin_session"), ev.get("level")
+            if key == "smc_break_events" and origin and isinstance(level, (int, float)):
+                result.smc_lines.append(
+                    {"kind": "BREAK", "start": clip(origin), "end": day, "price": float(level)}
+                )
+    for ev in _ready_list(values, "smc_equal_levels"):
+        origin = ev.get("origin_session")
+        end = ev.get("event_session") or ev.get("known_at")
+        price = ev.get("price")
+        ident = ("eq", ev.get("source_id"), end)
+        if ident in seen or end not in dates or not origin or not isinstance(price, (int, float)):
+            continue
+        seen.add(ident)
+        result.smc_lines.append(
+            {
+                "kind": ev.get("event_type") or "EQ",
+                "start": clip(origin),
+                "end": end,
+                "price": float(price),
+            }
+        )
+
+
 def build_series(snapshots: list[tuple[date, dict[str, Any]]]) -> ChartSeries:
     """Align payloads by day; non-READY or absent values become None gaps."""
     ordered = sorted(snapshots, key=lambda item: item[0])
@@ -93,6 +144,7 @@ def build_series(snapshots: list[tuple[date, dict[str, Any]]]) -> ChartSeries:
         dates=[day.isoformat() for day, _ in ordered],
         series={key: [] for key in SERIES_KEYS},
     )
+    seen: set[tuple] = set()
     for _, payload in ordered:
         values = payload.get("values") or {}
         bias = values.get(SMC_BIAS_KEY)
@@ -101,6 +153,7 @@ def build_series(snapshots: list[tuple[date, dict[str, Any]]]) -> ChartSeries:
                 result.smc_bias = bias["value"]  # latest READY label wins
         for key in SERIES_KEYS:
             result.series[key].append(_numeric(values.get(key), key))
+        _collect_smc(values, result, seen)
     return result
 
 

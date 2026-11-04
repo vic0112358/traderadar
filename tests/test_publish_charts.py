@@ -77,3 +77,67 @@ def test_smc_bias_kept_as_text_not_plotted():
     ]
     series = build_series(snaps)
     assert series.smc_bias == "BEARISH"
+
+
+def _smc_snaps():
+    from datetime import date
+
+    bos = {
+        "event_type": "BOS",
+        "direction": "BULLISH",
+        "level": 50.0,
+        "origin_session": "2026-10-30",
+        "event_session": "2026-11-02",
+    }
+    eq = {
+        "event_type": "EQH",
+        "source_id": "equal_a:b",
+        "price": 60.0,
+        "origin_session": "2026-10-29",
+        "known_at": "2026-11-03",
+    }
+
+    def snap(breaks, eqs):
+        return {
+            "values": {
+                "smc_break_events": {"status": "READY", "value": breaks},
+                "smc_equal_levels": {"status": "READY", "value": eqs},
+            }
+        }
+
+    # cumulative: the later snapshots repeat the same events
+    return [
+        (date(2026, 11, 2), snap([bos], [])),
+        (date(2026, 11, 3), snap([bos], [eq])),
+        (date(2026, 11, 4), snap([bos], [eq])),
+    ]
+
+
+def test_bos_marker_only_on_its_event_session():
+    from traderadar.publish.charts import build_series
+
+    series = build_series(_smc_snaps())
+    assert [(m["time"], m["kind"]) for m in series.smc_markers] == [("2026-11-02", "BOS")]
+
+
+def test_eq_line_runs_from_origin_to_event_session():
+    from traderadar.publish.charts import build_series
+
+    series = build_series(_smc_snaps())
+    eq = [ln for ln in series.smc_lines if ln["kind"] == "EQH"]
+    assert len(eq) == 1
+    # origin precedes the window, so it is clipped to the first chart date
+    assert eq[0]["start"] == "2026-11-02" and eq[0]["end"] == "2026-11-03"
+    assert eq[0]["price"] == 60.0
+    brk = [ln for ln in series.smc_lines if ln["kind"] == "BREAK"]
+    assert brk[0]["end"] == "2026-11-02" and brk[0]["price"] == 50.0
+
+
+def test_levels_and_smc_are_separate_groups_both_off_by_default():
+    from traderadar.publish.charts import DEFAULT_VISIBLE_GROUPS, SERIES_GROUPS
+
+    assert "Levels and S/R" in SERIES_GROUPS and "SMC" in SERIES_GROUPS
+    assert "pwh" in SERIES_GROUPS["Levels and S/R"]
+    assert not set(SERIES_GROUPS["SMC"]) & set(SERIES_GROUPS["Levels and S/R"])
+    assert "Levels and S/R" not in DEFAULT_VISIBLE_GROUPS
+    assert "SMC" not in DEFAULT_VISIBLE_GROUPS
