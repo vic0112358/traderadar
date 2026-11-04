@@ -1,0 +1,89 @@
+from datetime import UTC, date, datetime
+
+from traderadar.publish.charts import ChartSeries, chart_filename
+from traderadar.publish.model import build_day_model
+from traderadar.reports.contracts import ScanManifest
+from traderadar.strategies.contracts import (
+    CandidateAssessment,
+    Profile,
+    ScanReport,
+    ScanState,
+    SetupType,
+    TechnicalScore,
+)
+
+
+def candidate(security_id: int, symbol: str) -> CandidateAssessment:
+    score = TechnicalScore(
+        components=[dict(name="target_proximity", maximum=60, earned_points=36, available=True)],
+        earned_points=36,
+        available_max=60,
+        coverage=1,
+        technical_normalized=60.0,
+    )
+    return CandidateAssessment(
+        security_id=security_id,
+        symbol=symbol,
+        profile=Profile.CORE,
+        setup=SetupType.CORE_EMA20_PULLBACK,
+        state=ScanState.DEVELOPING,
+        score_contract="TEST",
+        signal_session=date(2026, 10, 15),
+        phase="EARLY",
+        score=score,
+        candidate_id=f"c{security_id}",
+    )
+
+
+def manifest() -> ScanManifest:
+    now = datetime(2026, 10, 15, 21, tzinfo=UTC)
+    return ScanManifest(
+        scan_id="scan-1",
+        calculation_id="calc-1",
+        created_at=now,
+        expected_session=date(2026, 10, 15),
+        strategy_version="TEST",
+        knowledge_cutoff=now,
+        source_state={},
+        configuration={},
+        source_observation_ids=[],
+        source_fingerprints={},
+        scan_sha256="abc",
+    )
+
+
+def report(groups: dict[str, list[CandidateAssessment]]) -> ScanReport:
+    return ScanReport(
+        expected_session=date(2026, 10, 15), strategy_version="TEST", ranked_candidates=groups
+    )
+
+
+def test_empty_scan_renders_valid_day():
+    model = build_day_model(report({}), manifest(), {}, {})
+    assert model.rows == []
+    assert model.session == "2026-10-15"
+    assert model.scan_id == "scan-1"
+
+
+def test_row_without_chart_keeps_row_with_no_link():
+    c = candidate(1, "AAA")
+    model = build_day_model(report({"CORE": [c]}), manifest(), {}, {})
+    assert len(model.rows) == 1
+    assert model.rows[0].chart_path is None
+    assert model.rows[0].score == 36
+    assert model.rows[0].components[0]["name"] == "target_proximity"
+
+
+def test_row_with_chart_and_watch_state():
+    c = candidate(1, "AAA")
+    charts = {(1, c.setup.value): ChartSeries(dates=["2026-10-15"], series={})}
+    model = build_day_model(report({"CORE": [c]}), manifest(), {1: "WATCHING"}, charts)
+    row = model.rows[0]
+    assert row.chart_path == "charts/" + chart_filename("AAA", c.setup.value)
+    assert row.watch_state == "WATCHING"
+
+
+def test_rows_follow_ranked_group_order():
+    a, b, c = candidate(1, "AAA"), candidate(2, "BBB"), candidate(3, "CCC")
+    model = build_day_model(report({"Z": [a], "A": [b, c]}), manifest(), {}, {})
+    assert [r.symbol for r in model.rows] == ["AAA", "BBB", "CCC"]
