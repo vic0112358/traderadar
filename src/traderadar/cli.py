@@ -548,6 +548,41 @@ def scan_long_call(
             engine.dispose()
 
 
+@app.command("publish")
+def publish(
+    ctx: typer.Context,
+    scan_id: str = typer.Option(..., "--scan-id", help="Saved scan to publish."),
+    build_dir: Path | None = typer.Option(
+        None, "--build-dir", help="Local build directory (default <data_dir>/publish/<scan_id>)."
+    ),
+    no_push: bool = typer.Option(False, "--no-push", help="Commit locally without pushing."),
+) -> None:
+    """Render a saved scan and publish it to the gh-pages branch."""
+    options: Options = ctx.obj
+    try:
+        from traderadar.publish.git import PublishError
+        from traderadar.publish.service import publish_scan
+
+        try:
+            settings = _settings(options)
+            target = build_dir or settings.data_dir / "publish" / scan_id
+            result = publish_scan(settings, scan_id, target, push=not no_push, repo=Path.cwd())
+        except PublishError as exc:
+            raise OSError(str(exc)) from exc
+        _emit(
+            options,
+            {
+                "day": result.day,
+                "rows": result.rows,
+                "charts": result.charts,
+                "commit": result.commit,
+                "build_dir": str(result.build_dir),
+            },
+        )
+    except (TradeRadarError, ValueError, OSError, SQLAlchemyError) as exc:
+        _fail(options, exc)
+
+
 # Registration is pure: all storage/provider construction stays inside commands.
 from traderadar.quant_cli import register_quant_commands  # noqa: E402
 
