@@ -286,7 +286,7 @@ def test_range_swing_reset_at_price_segment_break(break_kind: str) -> None:
 
 def test_range_swing_configuration_bounds_and_weekly_bar_units() -> None:
     assert FeatureConfig().range_swing_length == 50
-    assert FeatureConfig().calculation_version == "TECHNICAL_V1.2.0"
+    assert FeatureConfig().calculation_version == "TECHNICAL_V1.4.1"
     for bad in (9, 251):
         with pytest.raises(ValueError):
             FeatureConfig(range_swing_length=bad)
@@ -520,3 +520,18 @@ def test_context_gap_resets_and_swing_is_confirmed_causally() -> None:
     corrected = compute_series(revised[:63], config)[-1]
     assert corrected.values["prior_swing_high"].value is None
     assert corrected.input_fingerprint != confirmed.input_fingerprint
+
+
+@pytest.mark.parametrize("key,required", [
+    ("rsi14_previous", 16), ("rsi14_previous2", 17),
+    ("macd_histogram_previous", 35), ("macd_histogram_previous2", 36),
+])
+def test_momentum_previous_values_have_causal_warmup(key, required):
+    closes = [100 + i + (i % 3) for i in range(required)]
+    dates = [date(2026, 1, 1) + timedelta(days=i) for i in range(required)]
+    assert momentum(closes[:-1], dates[:-1])[key].status == "WARMUP"
+    feature = momentum(closes, dates)[key]
+    assert feature.status == "READY"
+    offset = 2 if key.endswith("previous2") else 1
+    current_key = key.split("_previous")[0]
+    assert feature.value == momentum(closes[:-offset], dates[:-offset])[current_key].value

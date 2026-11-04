@@ -49,6 +49,15 @@ def test_empty_database_features_stay_offline(
         raise AssertionError("A feature command invoked a live provider")
 
     monkeypatch.setattr("traderadar.providers.yahoo.YFinanceProvider.fetch_daily_bars", forbidden)
+
+    class CachedPassGate:
+        def statuses(self, ids, *, asof=None):
+            return {sid: {"status": "PASS", "reasons": []} for sid in ids}
+
+    monkeypatch.setattr(
+        "traderadar.options.long_dated.wiring.build_gate",
+        lambda *args: CachedPassGate(),
+    )
     monkeypatch.setattr(
         "traderadar.providers.nasdaq.NasdaqTraderProvider.fetch_listings", forbidden
     )
@@ -79,6 +88,15 @@ def test_explicit_symbol_both_timeframes_and_reuse(
         raise AssertionError("Provider call")
 
     monkeypatch.setattr("traderadar.providers.yahoo.YFinanceProvider.fetch_daily_bars", forbidden)
+
+    class CachedPassGate:
+        def statuses(self, ids, *, asof=None):
+            return {sid: {"status": "PASS", "reasons": []} for sid in ids}
+
+    monkeypatch.setattr(
+        "traderadar.options.long_dated.wiring.build_gate",
+        lambda *args: CachedPassGate(),
+    )
     assert runner.invoke(app, ["init"]).exit_code == 0
     engine = create_db_engine(tmp_path / ".traderadar/traderadar.sqlite3")
     calendar = NYSECalendar()

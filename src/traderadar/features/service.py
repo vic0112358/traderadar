@@ -31,7 +31,9 @@ class FeatureService:
         clock: Callable[[], datetime] = lambda: datetime.now(ZoneInfo("America/New_York")),
         provider: str = "yfinance",
         eligibility_settings: dict[str, Any] | None = None,
+        option_gate: Any = None,
     ):
+        self.option_gate = option_gate
         self.sessions, self.calendar, self.clock = session_factory, calendar, clock
         self.config, self.provider = config or FeatureConfig(), provider
         self.eligibility = IngestionService(
@@ -56,7 +58,9 @@ class FeatureService:
 
     def _select(
         self, symbols: Iterable[str] | None, all_cached: bool
-    ) -> tuple[list[tuple[int, str]], list[dict[str, Any]], dict[int, dict[str, Any]]]:
+    ) -> tuple[
+        list[tuple[int, str]], list[dict[str, Any]], dict[int, dict[str, Any]], list[dict[str, Any]]
+    ]:
         if symbols is not None and all_cached:
             raise ValueError("--all-cached cannot be combined with --symbol")
         context: dict[int, dict[str, Any]] = {}
@@ -98,7 +102,29 @@ class FeatureService:
                     row["security_id"]: row
                     for row in self.eligibility.cache_status(active_symbols)["symbols"]
                 }
-        return result, errors, context
+        skips = []
+        if self.option_gate is not None:
+            evidence = self.option_gate.statuses([sid for sid, _ in result], asof=self._now())
+            allowed = []
+            for sid, symbol in result:
+                gate = evidence.get(
+                    sid, {"status": "UNKNOWN", "reasons": ["MISSING_OPTION_EVIDENCE"]}
+                )
+                context.setdefault(sid, {})["option_gate"] = gate
+                if all_cached or gate["status"] == "PASS":
+                    allowed.append((sid, symbol))
+                else:
+                    skips.append(
+                        {
+                            "security_id": sid,
+                            "symbol": symbol,
+                            "status": "SKIPPED",
+                            "reason": "LONG_DATED_OPTIONS_NOT_PASS",
+                            "option_gate": gate,
+                        }
+                    )
+            result = allowed
+        return result, errors, context, skips
 
     def _bars(self, session: Session, sid: int, expected: date) -> list[FeatureBar]:
         return [
@@ -114,6 +140,7 @@ class FeatureService:
                 splits=b.splits,
                 provider=b.provider,
                 fetched_at=datetime.fromisoformat(b.fetched_at),
+                receipt_id=b.receipt_id,
             )
             for b in cache.get_cached_bars(session, sid, self.provider, end=expected)
         ]
@@ -144,7 +171,7 @@ class FeatureService:
         timeframe: str = "daily",
     ) -> dict[str, Any]:
         frames = self._timeframes(timeframe)
-        selected, errors, context = self._select(symbols, all_cached)
+        selected, errors, context, skips = self._select(symbols, all_cached)
         now = self._now()
         expected = self.calendar.latest_completed_session(now)
         results = errors.copy()
@@ -273,7 +300,10 @@ class FeatureService:
         successful = [r for r in results if r["status"] == "OK"]
         return {
             "expected_session": expected.isoformat(),
-            "selected": len(selected) + len(errors),
+            "selected": len(selected) + len(errors) + len(skips),
+            "skipped": len(skips),
+            "skips": skips,
+            "unfiltered": all_cached,
             "computed": sum(any(f["computed_rows"] for f in r["timeframes"]) for r in successful),
             "reused": sum(
                 all(not f["computed_rows"] and f["reused_rows"] for f in r["timeframes"])
@@ -289,11 +319,24 @@ class FeatureService:
     ) -> dict[str, Any]:
         """Inspect saved observations and dependencies without calculating indicators."""
         frames = self._timeframes(timeframe)
-        selected, errors, context = self._select(symbols, True if symbols is None else False)
+        selected, errors, context, skips = self._select(symbols, True if symbols is None else False)
         now = self._now()
         expected = self.calendar.latest_completed_session(now)
-        results = errors.copy()
+        results = errors.copy() + skips
         for sid, symbol in selected:
+            gate = context.get(sid, {}).get("option_gate")
+            if gate is not None and gate.get("status") != "PASS":
+                results.append(
+                    {
+                        "symbol": symbol,
+                        "security_id": sid,
+                        "status": "SKIPPED",
+                        "reason": "LONG_DATED_OPTIONS_NOT_PASS",
+                        "context": context.get(sid),
+                        "option_gate": gate,
+                    }
+                )
+                continue
             try:
                 with self.sessions() as session:
                     bars = self._bars(session, sid, expected)

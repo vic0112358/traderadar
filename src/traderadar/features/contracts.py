@@ -22,7 +22,11 @@ class FeatureConfig(BaseModel):
     episode_timeout_sessions: int = Field(default=60, ge=1)
     episode_retire_distance_pct: float = Field(default=2.0, gt=0, lt=100, allow_inf_nan=False)
     reaction_sessions: int = Field(default=3, ge=0)
-    calculation_version: str = "TECHNICAL_V1.2.0"
+    smc_equal_tolerance_atr: float = Field(default=0.1, ge=0, allow_inf_nan=False)
+    timing_fresh_sessions: int = Field(default=2, ge=0)
+    timing_max_extension_atr: float = Field(default=1.0, gt=0, allow_inf_nan=False)
+    breakout_buffer_pct: float = Field(default=0.5, ge=0, lt=100, allow_inf_nan=False)
+    calculation_version: str = "TECHNICAL_V1.4.1"
     adjustment_version: str = "PROVIDER_SPLIT_ONLY_V1"
     discount_band: tuple[float, float] = (0, 5)
     equilibrium_band: tuple[float, float] = (47.5, 52.5)
@@ -41,6 +45,7 @@ class FeatureBar(BaseModel):
     splits: float = 0
     provider: str = "yahoo"
     fetched_at: datetime | None = None
+    receipt_id: int | None = None
     price_basis: str = "PROVIDER_SPLIT_ONLY_V1"
     timeframe: Timeframe = "1d"
     week_start: date | None = None
@@ -71,6 +76,7 @@ class FeatureSnapshot(BaseModel):
     input_fingerprint: str
     source_segment_start: date | None
     source_observed_at: datetime | None = None
+    source_receipt_ids: list[int] = Field(default_factory=list)
     computed_at: datetime | None = None
     reconstructed: bool = True
     values: dict[str, FeatureValue]

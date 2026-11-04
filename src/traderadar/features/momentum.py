@@ -96,6 +96,13 @@ def momentum(closes: list[float], dates: list[date]) -> dict[str, FeatureValue]:
     out["rsi14"] = ready(rsi[-1], n, 15, seed) if n >= 15 else missing(n, 15)
     if n >= 15 and gains[-1] == losses[-1] == 0:
         out["rsi14"].warnings.append("FLAT_INPUT")
+    for offset, suffix in ((1, "previous"), (2, "previous2")):
+        required = 15 + offset
+        out[f"rsi14_{suffix}"] = (
+            ready(rsi[-1 - offset], n, required,
+                  (max(0, n - required), (13 / 14) ** max(0, n - required)))
+            if n >= required else missing(n, required)
+        )
     raw: list[float | None] = []
     for i in range(n):
         window = rsi[max(0, i - 13) : i + 1]
@@ -170,6 +177,14 @@ def momentum(closes: list[float], dates: list[date]) -> dict[str, FeatureValue]:
             ready(vals[-1], n, required, (max(0, n - required), weight))
             if vals[-1] is not None
             else missing(n, required)
+        )
+    for offset, suffix in ((1, "previous"), (2, "previous2")):
+        required = 34 + offset
+        out[f"macd_histogram_{suffix}"] = (
+            ready(hist[-1 - offset], n, required,
+                  (max(0, n - required), max((25 / 27) ** max(0, n - required),
+                                           0.8 ** max(0, n - required))))
+            if n >= required else missing(n, required)
         )
     event(line, signal, dates, "macd_signal_cross", out)
     event(line, [0.0] * n, dates, "macd_zero_cross", out)

@@ -9,12 +9,15 @@ from typing import Any
 
 from traderadar.market.calendar import MarketCalendar, NYSECalendar
 
+from .bollinger import bollinger
 from .contracts import FeatureBar, FeatureConfig, FeatureSnapshot
+from .entry_timing import entry_timing
 from .inputs import prepare_inputs
 from .levels import levels
 from .momentum import momentum
 from .risk_volume import risk_volume
 from .setup_context import setup_context
+from .smc import smc
 from .trend import missing, ready, trend
 
 
@@ -23,7 +26,9 @@ def configuration_fingerprint(config: FeatureConfig) -> str:
 
 
 def _source(bar: FeatureBar) -> dict[str, Any]:
-    data = bar.model_dump(mode="json", exclude={"fetched_at", "source_days", "adjusted_close"})
+    data = bar.model_dump(
+        mode="json", exclude={"fetched_at", "source_days", "adjusted_close", "receipt_id"}
+    )
     data["source_days"] = [_source(b) for b in bar.source_days]
     for key, value in data.items():
         if isinstance(value, float) and not isfinite(value):
@@ -140,8 +145,17 @@ def compute_series(
             else daily
         )
         values.update(levels(prices, period_days, config, atr_value, calendar))
+        values.update(smc(prices, config))
+        values.update(bollinger(prices))
+        position = values["range_position"]
+        values["smc_range_position"] = (
+            ready(position.value / 100, len(prices))
+            if position.value is not None
+            else position.model_copy()
+        )
         if config.timeframe == "1d":
             values.update(setup_context(prices, config, values))
+            values.update(entry_timing(prices, config, values))
         for name in ("open", "high", "low", "close", "volume"):
             val = getattr(bar, name)
             valid = p.volume_valid if name == "volume" else p.price_valid
@@ -190,6 +204,14 @@ def compute_series(
                 input_fingerprint=fingerprints[i],
                 source_segment_start=p.segment_start,
                 source_observed_at=observed,
+                source_receipt_ids=sorted(
+                    {
+                        source.receipt_id
+                        for dependency in bars[: i + 1]
+                        for source in (dependency.source_days or [dependency])
+                        if source.receipt_id is not None
+                    }
+                ),
                 values=values,
                 provenance=dict(
                     price_basis=config.adjustment_version,
