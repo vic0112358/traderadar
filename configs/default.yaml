@@ -6,3 +6,13 @@ feature_cmf_period: 20
 feature_pivot_width: 5
 feature_level_max_age: 252
 feature_range_swing_length: 50
+
+# Daily causal EMA advance/retest context.
+context_advance_close_count: 3
+context_advance_distance_pct: 5.0
+context_touch_band_pct: 0.5
+context_episode_timeout_sessions: 60
+context_episode_retire_distance_pct: 2.0
+context_reaction_sessions: 3
+# Validated core/tactical scanner configuration; omitted keys use strategy defaults.
+long_call: {}

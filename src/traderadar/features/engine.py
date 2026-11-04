@@ -14,6 +14,7 @@ from .inputs import prepare_inputs
 from .levels import levels
 from .momentum import momentum
 from .risk_volume import risk_volume
+from .setup_context import setup_context
 from .trend import missing, ready, trend
 
 
@@ -139,6 +140,8 @@ def compute_series(
             else daily
         )
         values.update(levels(prices, period_days, config, atr_value, calendar))
+        if config.timeframe == "1d":
+            values.update(setup_context(prices, config, values))
         for name in ("open", "high", "low", "close", "volume"):
             val = getattr(bar, name)
             valid = p.volume_valid if name == "volume" else p.price_valid

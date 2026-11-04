@@ -221,3 +221,60 @@ class FeatureObservation(Base):
     @validates("computed_at")
     def validate_timestamp(self, _key: str, value: str) -> str:
         return serialize_timestamp(datetime.fromisoformat(value))
+
+
+class StrategyCandidate(Base):
+    """Stable assessment stream, independent of a trade or monitoring episode."""
+
+    __tablename__ = "strategy_candidates"
+    __table_args__ = (
+        UniqueConstraint(
+            "security_id", "profile", "setup", "strategy_version", "config_fingerprint"
+        ),
+        CheckConstraint("profile IN ('CORE', 'TACTICAL')"),
+        CheckConstraint(
+            "setup IN ('CORE_EMA20_PULLBACK', 'CORE_EMA50_PULLBACK', "
+            "'TACTICAL_VOLUME_BREAKOUT', 'TACTICAL_EMA50_FIRST_BOUNCE', "
+            "'TACTICAL_EMA100_BOUNCE', 'TACTICAL_EMA200_BOUNCE')"
+        ),
+    )
+    candidate_id: Mapped[str] = mapped_column(String, primary_key=True)
+    security_id: Mapped[int] = mapped_column(ForeignKey("securities.id"), index=True)
+    profile: Mapped[str] = mapped_column(String)
+    setup: Mapped[str] = mapped_column(String)
+    strategy_version: Mapped[str] = mapped_column(String)
+    config_fingerprint: Mapped[str] = mapped_column(String)
+    created_at: Mapped[str] = mapped_column(String)
+
+    @validates("created_at")
+    def validate_timestamp(self, _key: str, value: str) -> str:
+        return serialize_timestamp(datetime.fromisoformat(value))
+
+
+class StrategyObservation(Base):
+    """Immutable evidence; referenced source rows cannot be deleted."""
+
+    __tablename__ = "strategy_observations"
+    __table_args__ = (
+        UniqueConstraint("candidate_id", "signal_session", "input_fingerprint"),
+        CheckConstraint(
+            "state IN ('NOT_EVALUABLE', 'NO_SETUP', 'DEVELOPING', 'TECHNICAL_CONFIRMATION')"
+        ),
+        Index("ix_strategy_observations_lookup", "candidate_id", "signal_session"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    candidate_id: Mapped[str] = mapped_column(
+        ForeignKey("strategy_candidates.candidate_id"), index=True
+    )
+    signal_session: Mapped[date] = mapped_column(Date)
+    daily_feature_id: Mapped[int | None] = mapped_column(ForeignKey("feature_snapshots.id"))
+    weekly_feature_id: Mapped[int | None] = mapped_column(ForeignKey("feature_snapshots.id"))
+    input_fingerprint: Mapped[str] = mapped_column(String)
+    observed_at: Mapped[str] = mapped_column(String, index=True)
+    state: Mapped[str] = mapped_column(String)
+    reconstructed: Mapped[bool] = mapped_column(Boolean)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+    @validates("observed_at")
+    def validate_timestamp(self, _key: str, value: str) -> str:
+        return serialize_timestamp(datetime.fromisoformat(value))

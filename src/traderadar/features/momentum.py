@@ -2,6 +2,7 @@
 
 from datetime import date
 from statistics import fmean
+from typing import Any
 
 from .contracts import FeatureValue
 from .trend import ema, missing, ready
@@ -29,6 +30,7 @@ def event(
     for i in range(1, len(series)):
         a, b, c, d = series[i - 1], other[i - 1], series[i], other[i]
         if any(x is None for x in (a, b, c, d)):
+            last = None
             continue
         assert a is not None and b is not None and c is not None and d is not None
         cross = "BULLISH" if a <= b and c > d else "BEARISH" if a >= b and c < d else None
@@ -39,9 +41,38 @@ def event(
     count = len(series)
     valid = count > 1 and all(v is not None for v in (series[-2], series[-1], other[-2], other[-1]))
     out[name] = ready(current, count) if valid else missing(count, count + 1)
-    out[name + "_session"] = ready(dates[last[0]].isoformat() if last else None, count)
-    out[name + "_age"] = ready(count - 1 - last[0] if last else None, count)
-    out[name + "_last_direction"] = ready(last[1] if last else None, count)
+    evidence: dict[str, Any] | None = {
+        "session": dates[last[0]].isoformat(),
+        "known_at": dates[last[0]].isoformat(),
+        "direction": last[1],
+        "age_sessions": count - 1 - last[0],
+        "k": series[last[0]],
+        "d": other[last[0]],
+    } if last else None
+    for suffix, value in (
+        ("_session", evidence["session"] if evidence else None),
+        ("_age", evidence["age_sessions"] if evidence else None),
+        ("_last_direction", evidence["direction"] if evidence else None),
+        ("_event", evidence),
+    ):
+        out[name + suffix] = ready(value, count) if valid else missing(count, count + 1)
+    if name == "stochrsi_cross":
+        location = (
+            "OVERSOLD" if evidence and max(evidence["k"], evidence["d"]) < 20
+            else "OVERBOUGHT" if evidence and min(evidence["k"], evidence["d"]) > 80
+            else "MIDDLE" if evidence else None
+        )
+        if evidence:
+            evidence["location"] = location
+        out[name + "_last_location"] = (
+            ready(location, count) if valid else missing(count, count + 1)
+        )
+        out[name + "_last_values"] = (
+            ready(evidence, count) if valid else missing(count, count + 1)
+        )
+        out["stochrsi_kd_event"] = out[name + "_event"].model_copy(deep=True)
+    if name == "stochrsi_cross20":
+        out["stochrsi_k20_event"] = out[name + "_event"].model_copy(deep=True)
 
 
 def momentum(closes: list[float], dates: list[date]) -> dict[str, FeatureValue]:
@@ -100,6 +131,12 @@ def momentum(closes: list[float], dates: list[date]) -> dict[str, FeatureValue]:
                 "UNDEFINED" if n >= required else "WARMUP",
             )
         )
+    out["stochrsi_k3_previous"] = (
+        ready(k[-2], n, 31) if n > 1 and k[-2] is not None else missing(n, 31)
+    )
+    out["previous_stochrsi_k"] = out["stochrsi_k3_previous"].model_copy(deep=True)
+    out["stochrsi_k"] = out["stochrsi_k3"].model_copy(deep=True)
+    out["stochrsi_d"] = out["stochrsi_d3"].model_copy(deep=True)
     event(k, d, dates, "stochrsi_cross", out)
     for threshold in (20, 80):
         event(k, [float(threshold)] * n, dates, f"stochrsi_cross{threshold}", out)

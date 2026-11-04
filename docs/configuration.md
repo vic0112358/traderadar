@@ -103,3 +103,43 @@ MACD uses (12,26,9); RSI/ATR use 14; StochRSI uses (14,14,3,3). Standalone
 EMA20/50/100/200 and associated trend/location metrics apply only to daily bars.
 Weekly MACD retains its internal EMA smoothing. Period levels use completed
 calendar weeks/months, rather than rolling approximations.
+
+## Milestone 4 scan configuration
+
+`long_call` is a validated YAML mapping. Example:
+
+```yaml
+long_call:
+  enabled_setups:
+    - CORE_EMA20_PULLBACK
+    - CORE_EMA50_PULLBACK
+    - TACTICAL_VOLUME_BREAKOUT
+    - TACTICAL_EMA50_FIRST_BOUNCE
+    - TACTICAL_EMA100_BOUNCE
+    - TACTICAL_EMA200_BOUNCE
+  min_relative_volume: 1.5
+  breakout_buffer_pct: 0.5
+  cross_max_age: 5
+```
+
+`TRADERADAR_LONG_CALL` accepts a JSON object replacing the YAML mapping; omitted
+keys use validated defaults. Unknown keys and unsupported setup/seed policies
+are rejected. Core/breakout score bucket weights are configurable but must total
+75; 25 points remain deferred for news/SMC. Numerical defaults are uncalibrated.
+Core and tactical profiles have distinct score contracts and ranking groups.
+
+Shared daily feature context has separate flat YAML/env settings:
+
+| Key | Default | Meaning |
+|---|---:|---|
+| `context_advance_close_count` | 3 | Consecutive qualifying closes to arm an EMA episode |
+| `context_advance_distance_pct` | 5 | Close distance above target EMA for arming |
+| `context_touch_band_pct` | 0.5 | EMA band used for candle intersection |
+| `context_episode_timeout_sessions` | 60 | Maximum armed episode age |
+| `context_episode_retire_distance_pct` | 2 | Close distance below EMA that retires the episode |
+| `context_reaction_sessions` | 3 | Reaction window after a touch cluster starts |
+
+Settings are included in feature fingerprints. Recompute features after changing
+context configuration; scan never silently recalculates them. Context uses dated
+daily EMA50/100/200 and is omitted from weekly calculations. First EMA50 bounce
+requires the first cluster; EMA100/200 bounces allow later clusters.

@@ -286,7 +286,7 @@ def test_range_swing_reset_at_price_segment_break(break_kind: str) -> None:
 
 def test_range_swing_configuration_bounds_and_weekly_bar_units() -> None:
     assert FeatureConfig().range_swing_length == 50
-    assert FeatureConfig().calculation_version == "TECHNICAL_V1.1.0"
+    assert FeatureConfig().calculation_version == "TECHNICAL_V1.2.0"
     for bad in (9, 251):
         with pytest.raises(ValueError):
             FeatureConfig(range_swing_length=bad)
@@ -469,3 +469,54 @@ def test_derived_seed_diagnostics_inherit_prior_observation() -> None:
     out = momentum([float(100 + i) for i in range(35)], [b.session_date for b in data])
     assert out["macd_histogram_change"].seed_weight == 1
     assert out["macd_histogram_change"].mature is False
+
+
+def test_momentum_event_location_is_frozen_and_unknown_is_explicit() -> None:
+    from traderadar.features.momentum import event
+
+    dates = [date(2024, 1, 1) + timedelta(days=i) for i in range(7)]
+    out = {}
+    event([10., 15., 25., 30., 40., 45., 50.],
+          [12., 14., 20., 25., 30., 35., 40.], dates, "stochrsi_cross", out)
+    assert out["stochrsi_cross_last_location"].value == "OVERSOLD"
+    assert out["stochrsi_kd_event"].value["k"] == 15
+    assert out["stochrsi_kd_event"].value["age_sessions"] == 5
+    event([20., 20.], [20., 20.], dates[:2], "stochrsi_cross", out)
+    assert out["stochrsi_kd_event"].status == "READY"
+    assert out["stochrsi_kd_event"].value is None
+    event([None, 20.], [None, 20.], dates[:2], "stochrsi_cross", out)
+    assert out["stochrsi_kd_event"].status == "WARMUP"
+
+
+def test_setup_context_is_daily_only_and_prefix_stable() -> None:
+    data = bars(65)
+    before = compute_series(data[:60], FeatureConfig())[-1]
+    after = compute_series(data, FeatureConfig(), output_dates={data[59].session_date})[0]
+    assert before.values == after.values
+    assert before.input_fingerprint == after.input_fingerprint
+    assert "ema50_advance_episode" in before.values
+    weekly = aggregate_weekly(data, calendar=NYSECalendar())
+    snapshots = compute_series(weekly, FeatureConfig(timeframe="1w"))
+    assert all("ema50_advance_episode" not in row.values for row in snapshots)
+
+
+def test_context_gap_resets_and_swing_is_confirmed_causally() -> None:
+    data = bars(70)
+    config = FeatureConfig(pivot_left=2, pivot_right=2)
+    data[60].high = 200
+    first = compute_series(data[:62], config)[-1]
+    confirmed = compute_series(data[:63], config)[-1]
+    assert first.values["prior_swing_high"].value is None
+    target = confirmed.values["prior_swing_high"].value
+    assert target["price"] == 200
+    assert target["known_at"] == data[62].session_date.isoformat()
+    assert target["session_date"] == data[60].session_date.isoformat()
+    # Dropping a scheduled bar starts a new observable segment for every target.
+    gapped = compute_series(data[:65] + data[66:], config)[-1]
+    for period in (50, 100, 200):
+        assert gapped.values[f"ema{period}_advance_episode"].status == "WARMUP"
+    revised = [b.model_copy(deep=True) for b in data]
+    revised[60].high = 161
+    corrected = compute_series(revised[:63], config)[-1]
+    assert corrected.values["prior_swing_high"].value is None
+    assert corrected.input_fingerprint != confirmed.input_fingerprint

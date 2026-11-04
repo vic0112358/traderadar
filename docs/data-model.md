@@ -92,3 +92,20 @@ that observation. Status resolves the matching current dependency fingerprint.
 Default runs persist latest daily/weekly results. `--since` additionally persists
 historical completed bars. Existing materialized dates are rechecked on corrections
 using full initialization context. Daily and weekly results coexist.
+
+## Milestone 4 strategy evidence
+
+Migration `0005_strategy_observations` adds:
+
+- `strategy_candidates`: stable UUID5 stream identities keyed by security,
+  profile, exact setup, strategy version and configuration fingerprint.
+- `strategy_observations`: immutable per-session assessments referencing exact
+  daily/optional weekly feature rows, dependency/outcome fingerprints, observed-at
+  New York timestamps, state and reconstructed flag. Payloads freeze score
+  components, eligibility/context, confirmation, target and invalidation evidence.
+
+A candidate stream is not a unique trade or pullback episode. Repeated identical
+scans reuse observations; corrections and outcome changes add rows. Unavailable
+assessments may lack a daily feature FK. Technical evidence is never overwritten
+or deleted when the current setup fails. Foreign keys preserve evidence links.
+`--limit` filters displayed ranked groups, never evaluated/persisted assessments.

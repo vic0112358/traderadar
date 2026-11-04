@@ -1,13 +1,16 @@
 # TradeRadar
 
 TradeRadar is an offline-first market-analysis package for US-listed stocks and
-ETFs. Milestones 1, revised 2 and 3 are implemented: typed configuration, Typer CLI,
+ETFs. Milestones 1, revised 2, 3 and 4 are implemented: typed configuration, Typer CLI,
 SQLite migrations, security identities, public listings, staged daily-price
 caching, persisted basic-eligibility assessments, and offline daily/weekly technical
 features. It provides analysis only and does not place broker orders.
 
 Milestone 3 adds shared technical indicators and per-feature readiness.
-Strategy screening, options, recommendation tracking and scheduling come later.
+Options, recommendation tracking and scheduling come later.
+[Milestone 4](docs/milestone-4.md) adds core EMA20/EMA50 pullbacks and tactical
+volume breakouts, first EMA50 bounces and EMA100/EMA200 bounces.
+Shock Recovery (C) is deferred until news and LLM sentiment intelligence.
 
 ## Setup
 
@@ -121,6 +124,29 @@ See [the revised Milestone 3 scope](docs/milestone-3.md) for deliverables,
 adjustment/warm-up decisions and acceptance checks.
 The [Milestone 3 implementation plan](plans/milestone_3_implementation.md) lists
 all indicators, exact calculation conventions, storage behavior and implementation tasks.
+
+## Underlying setup scanner — Milestone 4
+
+```bash
+uv run traderadar db upgrade
+# Refresh prices explicitly if stale, then compute the new feature version.
+uv run traderadar data sync --symbol AAPL --symbol SPY
+uv run traderadar features compute --symbol AAPL --symbol SPY --timeframe both
+uv run traderadar --format json scan long-call --symbol AAPL --symbol SPY --weekly-context
+uv run traderadar scan long-call --profile core --limit 25
+```
+
+Default scans use current basic PASS securities and saved current feature
+observations. They never fetch data or recompute indicators. Missing, stale or
+outdated data yields explained NOT_EVALUABLE assessments. `--profile` selects
+core/tactical/all; repeated `--setup` selects exact enabled IDs.
+
+Technical-only scores have a configured maximum75, with coverage and per-component
+evidence. News/SMC points remain deferred; normalized technical scores are not the
+full strategy's100-point score. Rankings are separate per profile/score contract.
+TECHNICAL_CONFIRMATION is not actual call ENTRY READY. Target/invalidation thesis
+drafts retain provenance and unknown timing; options/scenario pricing and watches
+remain later milestones. Candidate IDs identify stable setup streams, not trades.
 
 ## Documentation and validation
 

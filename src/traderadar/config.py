@@ -1,5 +1,6 @@
 """Validated defaults < YAML < environment < explicit arguments configuration."""
 
+import json
 import os
 from collections.abc import Mapping
 from importlib.resources import files
@@ -10,6 +11,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from traderadar.errors import ConfigurationError
+from traderadar.strategies.config import LongCallConfig
 
 
 class Settings(BaseModel):
@@ -36,6 +38,13 @@ class Settings(BaseModel):
     feature_range_swing_length: int = Field(default=50, ge=10, le=250)
     feature_pivot_width: int = Field(default=5, ge=1, le=50)
     feature_level_max_age: int = Field(default=252, ge=1, le=1000)
+    context_advance_close_count: int = Field(default=3, ge=1, le=20)
+    context_advance_distance_pct: float = Field(default=5, gt=0, allow_inf_nan=False)
+    context_touch_band_pct: float = Field(default=0.5, ge=0, lt=10, allow_inf_nan=False)
+    context_episode_timeout_sessions: int = Field(default=60, ge=1, le=1000)
+    context_episode_retire_distance_pct: float = Field(default=2, gt=0, lt=100, allow_inf_nan=False)
+    context_reaction_sessions: int = Field(default=3, ge=0, le=60)
+    long_call: LongCallConfig = Field(default_factory=LongCallConfig)
 
     @model_validator(mode="after")
     def check_recent_window(self) -> Self:
@@ -105,9 +114,22 @@ def load_settings(
         "feature_pivot_width",
         "feature_range_swing_length",
         "feature_level_max_age",
+        "context_advance_close_count",
+        "context_advance_distance_pct",
+        "context_touch_band_pct",
+        "context_episode_timeout_sessions",
+        "context_episode_retire_distance_pct",
+        "context_reaction_sessions",
+        "long_call",
     ):
         if (value := env.get(f"TRADERADAR_{key.upper()}")) is not None:
-            values[key] = value
+            if key == "long_call":
+                try:
+                    values[key] = json.loads(value)
+                except json.JSONDecodeError as exc:
+                    raise ConfigurationError("TRADERADAR_LONG_CALL must be a JSON object") from exc
+            else:
+                values[key] = value
     if data_dir is not None:
         values["data_dir"] = data_dir
     if database_path is not None:

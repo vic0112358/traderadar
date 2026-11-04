@@ -32,6 +32,8 @@ app.add_typer(data_app, name="data")
 app.add_typer(cache_app, name="cache")
 features_app = typer.Typer(no_args_is_help=True, help="Compute offline daily and weekly features.")
 app.add_typer(features_app, name="features")
+scan_app = typer.Typer(no_args_is_help=True, help="Offline underlying setup screening.")
+app.add_typer(scan_app, name="scan")
 
 
 class OutputFormat(StrEnum):
@@ -270,7 +272,6 @@ def _feature_command(
             raise DatabaseError(
                 "Database requires initialization or upgrade; run traderadar db upgrade"
             )
-        from traderadar.features.contracts import FeatureConfig
         from traderadar.features.service import FeatureService
         from traderadar.market.calendar import NYSECalendar
 
@@ -278,13 +279,7 @@ def _feature_command(
         service = FeatureService(
             lambda: session_scope(engine),
             NYSECalendar(),
-            config=FeatureConfig(
-                cmf_period=settings.feature_cmf_period,
-                range_swing_length=settings.feature_range_swing_length,
-                pivot_left=settings.feature_pivot_width,
-                pivot_right=settings.feature_pivot_width,
-                candidate_age=settings.feature_level_max_age,
-            ),
+            config=_technical_config(settings),
             eligibility_settings={
                 "min_price": settings.min_price,
                 "min_average_volume": settings.min_average_volume,
@@ -328,3 +323,139 @@ def features_status(
 ) -> None:
     """Read saved feature snapshots and report outdated inputs without provider calls."""
     _feature_command(ctx, "status", symbol, timeframe)
+
+
+class ScanProfile(StrEnum):
+    CORE = "core"
+    TACTICAL = "tactical"
+    ALL = "all"
+
+
+def _technical_config(settings: Settings) -> Any:
+    from traderadar.features.contracts import FeatureConfig
+
+    return FeatureConfig(
+        cmf_period=settings.feature_cmf_period,
+        range_swing_length=settings.feature_range_swing_length,
+        pivot_left=settings.feature_pivot_width,
+        pivot_right=settings.feature_pivot_width,
+        candidate_age=settings.feature_level_max_age,
+        advance_close_count=settings.context_advance_close_count,
+        advance_distance_pct=settings.context_advance_distance_pct,
+        touch_band_pct=settings.context_touch_band_pct,
+        episode_timeout_sessions=settings.context_episode_timeout_sessions,
+        episode_retire_distance_pct=settings.context_episode_retire_distance_pct,
+        reaction_sessions=settings.context_reaction_sessions,
+    )
+
+
+@scan_app.command("long-call")
+def scan_long_call(
+    ctx: typer.Context,
+    symbol: list[str] | None = typer.Option(None, "--symbol"),
+    profile: ScanProfile = typer.Option(ScanProfile.ALL, "--profile"),
+    setup: list[str] | None = typer.Option(None, "--setup", help="Repeat exact setup IDs."),
+    weekly_context: bool = typer.Option(False, "--weekly-context"),
+    limit: int | None = typer.Option(None, "--limit", min=1, help="Display limit per score group."),
+) -> None:
+    """Rank six core/tactical technical setups from current saved features only."""
+    options: Options = ctx.obj
+    engine = None
+    try:
+        from traderadar.market.calendar import NYSECalendar
+        from traderadar.strategies.contracts import SetupType
+        from traderadar.strategies.service import LongCallScanService
+
+        if setup:
+            try:
+                choices = [SetupType(value.upper()) for value in setup]
+            except ValueError as exc:
+                raise ConfigurationError(
+                    "Unknown --setup; only the six core/tactical setups exist"
+                ) from exc
+            if profile != ScanProfile.ALL and any(
+                not value.value.startswith(profile.value.upper() + "_") for value in choices
+            ):
+                raise ConfigurationError("--setup conflicts with --profile")
+        settings = _settings(options)
+        if setup and any(value not in settings.long_call.enabled_setups for value in choices):
+            raise ConfigurationError("--setup is disabled in long_call.enabled_setups")
+        if not database_status(settings.database_path)["up_to_date"]:
+            raise DatabaseError(
+                "Database requires initialization or upgrade; run traderadar db upgrade"
+            )
+        engine = create_db_engine(settings.database_path, settings.busy_timeout_ms)
+        service = LongCallScanService(
+            lambda: session_scope(engine),
+            NYSECalendar(),
+            config=settings.long_call,
+            feature_config=_technical_config(settings),
+            eligibility_settings={
+                "min_price": settings.min_price,
+                "min_average_volume": settings.min_average_volume,
+                "min_history_sessions": settings.min_history_sessions,
+                "exclude_leveraged_inverse_etfs": settings.exclude_leveraged_inverse_etfs,
+            },
+        )
+        report = service.scan(
+            symbol, weekly_context=weekly_context, limit=limit, profile=profile.value, setups=setup
+        )
+        payload = report.model_dump(mode="json")
+        if options.output_format == OutputFormat.JSON:
+            _emit(options, payload)
+        else:
+            typer.echo(
+                f"Session: {report.expected_session} | Technical screening; news/options unassessed"
+            )
+            typer.echo(
+                f"Evaluated: {report.evaluated} | Saved: {report.persisted} "
+                f"| Reused: {report.reused}"
+            )
+            for group, candidates in report.ranked_candidates.items():
+                typer.echo(f"\n{group}")
+                for candidate in candidates:
+                    score = candidate.score
+                    points = (
+                        f"{score.earned_points:.1f}/{score.configured_max:g} "
+                        f"coverage {score.coverage:.0%}"
+                        if score
+                        else "unscored"
+                    )
+                    typer.echo(
+                        f"{candidate.symbol} {candidate.setup.value} "
+                        f"{candidate.state.value} {points}"
+                    )
+                    typer.echo(f"  ID: {candidate.candidate_id}")
+                    if candidate.target_period is not None:
+                        typer.echo(
+                            f"  EMA{candidate.target_period}: {candidate.target_ema} "
+                            f"| Distance: {candidate.distance_pct}%"
+                        )
+                    missing = [key for key, value in candidate.confirmation.items() if not value]
+                    if missing:
+                        typer.echo("  Missing confirmation: " + ", ".join(missing))
+                    if candidate.thesis is not None:
+                        target = candidate.thesis.selected_target
+                        typer.echo(
+                            f"  Target: {target.price if target else 'unknown'} "
+                            f"| Invalidation: {candidate.thesis.invalidation_price}"
+                        )
+                    if candidate.warnings:
+                        typer.echo("  Warnings: " + "; ".join(candidate.warnings))
+            typer.echo(f"\nAssessment counts: {report.counts}")
+            if symbol:
+                for assessment in report.assessments:
+                    if assessment.state.value in ("NOT_EVALUABLE", "NO_SETUP"):
+                        typer.echo(
+                            f"{assessment.symbol} {assessment.setup.value} "
+                            f"{assessment.state.value}: " + "; ".join(assessment.reasons)
+                        )
+            for error in report.errors:
+                typer.echo(f"Error: {error}", err=True)
+        if report.errors:
+            raise typer.Exit(code=1)
+    except (TradeRadarError, ValueError, OSError) as exc:
+        _fail(options, exc)
+    finally:
+        if engine is not None:
+            engine.dispose()

@@ -16,7 +16,13 @@ class FeatureConfig(BaseModel):
     range_swing_length: int = Field(default=50, ge=10, le=250)
     candidate_age: int = Field(default=252, ge=1)
     seed_tolerance: float = Field(default=0.05, ge=0.05, le=0.05)
-    calculation_version: str = "TECHNICAL_V1.1.0"
+    advance_close_count: int = Field(default=3, ge=1)
+    advance_distance_pct: float = Field(default=5.0, gt=0, allow_inf_nan=False)
+    touch_band_pct: float = Field(default=0.5, ge=0, lt=100, allow_inf_nan=False)
+    episode_timeout_sessions: int = Field(default=60, ge=1)
+    episode_retire_distance_pct: float = Field(default=2.0, gt=0, lt=100, allow_inf_nan=False)
+    reaction_sessions: int = Field(default=3, ge=0)
+    calculation_version: str = "TECHNICAL_V1.2.0"
     adjustment_version: str = "PROVIDER_SPLIT_ONLY_V1"
     discount_band: tuple[float, float] = (0, 5)
     equilibrium_band: tuple[float, float] = (47.5, 52.5)

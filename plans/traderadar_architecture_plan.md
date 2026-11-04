@@ -11,7 +11,7 @@ TradeRadar is a standalone, reusable Python market-intelligence and options-scre
 
 The initial strategy modules are:
 
-1. **Long calls:** approximately 365+ days to expiration (DTE), target delta 0.60–0.75; identify attractive pullback/recovery entries. These are medium-dated calls, not necessarily LEAPS.
+1. **Long calls:** approximately 120–150 days to expiration (DTE), target delta 0.60–0.75; identify attractive pullback entries, with shock/recovery deferred until news intelligence is available. These are medium-dated calls, not traditional 1–2 year LEAPS.
 2. **Put credit spreads (PCS):** approximately 7–35 DTE, short delta 0.15–0.25, with attention to support, implied volatility, liquidity and defined maximum risk.
 3. **Shock/reversal radar:** independently detect abnormal selloffs and monitor for recovery; never interpret a sharp drop as an automatic entry.
 
@@ -306,7 +306,7 @@ Implement using `Protocol` or an abstract base class and typed result models. St
 - 120–150 DTE; delta preference 0.60–0.75.
 - **Setup A:** rising EMA20 pullback in an established uptrend.
 - **Setup B:** deeper pullback toward rising EMA50 with stabilization.
-- **Setup C:** shock/recovery, only after independent confirmation.
+- **Setup C:** shock/recovery, deferred beyond Milestone 4 until retrieved news and LLM sentiment/materiality review are available; require independent stabilization/reversal confirmation.
 - Preferred EMA20 slope positive over five days; EMA50 over 5–10; rising EMA100/200; distance to EMA20 within ±3%, EMA50 within ±5%; price approaching support from above; StochRSI bullish cross; no unresolved material negative catalyst.
 - Do not require every preference as a hard gate.
 
@@ -524,9 +524,15 @@ Build a provider-independent technical engine over Milestone 2's cached complete
 
 ### Milestone 4 — Strategy interface and long-call scan
 
-Typed strategy contract, config-driven scoring, EMA20/EMA50 setup detection and explainable ranking. **Acceptance:** ranked candidates from cached features, without direct provider calls inside strategy.
+Implemented: six core/tactical technical setups, grouped technical scores and immutable observations. See `plans/milestone_4_implementation.md`.
 
-Persist signal-time evidence and strategy/configuration versions from the first scan, including candidates that never become trades.
+Implement the typed strategy interface and offline underlying screening for **A — EMA20 Pullback** and **B — EMA50 Pullback**, using `plans/long_call_strategy.md` and the detailed scope in `docs/milestone-4.md`. The revised strategy section15 also adds a tactical profile for volume breakouts, first EMA50 bounces and daily EMA100/EMA200 bounces, with separate setup IDs and underlying thesis drafts; see `plans/milestone_4_implementation.md` for causal context, scoring and tests. **C — Shock Recovery is deferred** until public-news retrieval and LLM sentiment/materiality intelligence (Milestone 8) are available; it must not run as a fallback or produce candidates in M4.
+
+Consume current daily cached features, evaluating A/B independently. EMA proximity/approach, slopes/trend, StochRSI event evidence and price/volume context support explained ranking; price above EMA50/200 remains a preference rather than a universal hard gate. Optional weekly context does not require weekly EMAs. Enforce per-feature readiness and snapshot freshness; expose unknown/seed-sensitive evidence.
+
+Produce a distinctly labeled technical-only score with component coverage and explicit missing news/SMC/fundamental/options evidence. Do not claim the complete 100-point setup score, reuse its illustrative score bands, award missing components, or imply actual call ENTRY READY. Finalize component curves and technical state transitions before coding. Persist stable candidate identities and immutable scan-time feature/evidence references, including candidates never traded.
+
+**Acceptance:** A/B candidates ranked from cached features without provider or LLM calls; no C outputs; deterministic, causal and restart-safe evidence; unavailable inputs and incomplete scores explained. Monitoring, actual 120–150 DTE/0.60–0.75 delta option selection, fundamentals, full SMC and news remain in their later milestones.
 
 ### Milestone 5 — Stateful opportunity monitoring
 
@@ -550,7 +556,7 @@ EQL/EQH, BOS/CHoCH, sweeps, public news collection, Ollama interpretation and ca
 
 ### Milestone 9 — Shock radar and outcomes
 
-Broad-market abnormal-move detection, recovery watches, forward outcomes and research dataset. **Acceptance:** shock detector runs independently of uptrend filters and records results.
+Broad-market abnormal-move detection, C — Shock Recovery (after Milestone 8 news/LLM sentiment intelligence), recovery watches, forward outcomes and research dataset. **Acceptance:** shock detector runs independently of uptrend filters and records results.
 
 Analyze recommendation history already collected since Milestones 4/6. Produce strategy-specific performance/risk assessments and chronological research datasets; AI-assisted tuning is conditional on adequate completed data and out-of-sample evidence, not merely elapsed time.
 

@@ -1,0 +1,1 @@
+"""Pure technical setup detectors."""
