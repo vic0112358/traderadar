@@ -21,6 +21,8 @@ class DayRow:
     watch_state: str | None
     chart_path: str | None
     components: list[dict] = field(default_factory=list)
+    entry_timing: dict = field(default_factory=dict)
+    levels: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -43,6 +45,14 @@ def build_day_model(
         for c in candidates:
             setup = c.setup.value
             score = c.score
+            timing = c.evidence.get("entry_timing")
+            timing = dict(timing) if isinstance(timing, dict) else {}
+            levels = {
+                "target_ema": c.target_ema,
+                "target_period": c.target_period,
+                "distance_pct": c.distance_pct,
+                "invalidation_price": timing.get("invalidation_price"),
+            }
             rows.append(
                 DayRow(
                     symbol=c.symbol,
@@ -59,6 +69,8 @@ def build_day_model(
                         else None
                     ),
                     components=[x.model_dump() for x in score.components] if score else [],
+                    entry_timing=timing,
+                    levels={k: v for k, v in levels.items() if v is not None},
                 )
             )
     return DayModel(

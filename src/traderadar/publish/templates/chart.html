@@ -14,10 +14,10 @@ $notice
 <div class="toggles">$toggles</div>
 <div class="wrap">
 <div id="chart"></div>
-<div class="side"><h2>Score components</h2>$components</div>
+<div class="side"><h2>Entry timing</h2>$timing<h2>Levels</h2>$levels<h2>Score components</h2>$components</div>
 </div>
 <script type="application/json" id="payload">$payload</script>
-<script src="../../assets/lightweight-charts.standalone.production.js"></script>
+<script src="../assets/lightweight-charts.standalone.production.js"></script>
 <script>
 (function () {
   var data = JSON.parse(document.getElementById("payload").textContent);

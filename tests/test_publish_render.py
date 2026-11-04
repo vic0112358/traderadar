@@ -70,10 +70,14 @@ def test_empty_series_chart_page_explained(tmp_path: Path):
     assert "No chart data" in (tmp_path / "charts" / "aapl.html").read_text()
 
 
-def test_root_lists_newest_first(tmp_path: Path):
-    render_root(["2026-11-02", "2026-11-03"], tmp_path)
+def test_root_shows_latest_table_and_earlier_days(tmp_path: Path):
+    render_day(_model(), tmp_path / "days" / "2026-11-03", _charts())
+    render_root(["2026-11-02", "2026-11-03", "2026-10-30"], tmp_path)
     html = (tmp_path / "index.html").read_text()
-    assert html.index("2026-11-03") < html.index("2026-11-02")
+    assert 'href="days/2026-11-03/charts/aapl.html"' in html
+    assert "MSFT" in html
+    assert html.index("2026-11-02/index.html") < html.index("2026-10-30/index.html")
+    assert 'href="days/2026-11-03/index.html"' not in html
 
 
 def test_html_escapes_symbol_and_setup(tmp_path: Path):
@@ -90,4 +94,42 @@ def test_data_json_matches_model(tmp_path: Path):
     model = _model()
     render_day(model, tmp_path, _charts())
     data = json.loads((tmp_path / "data.json").read_text())
+    charts = data.pop("charts")
     assert data == asdict(model)
+    assert charts["charts/aapl.html"]["dates"] == ["2026-11-02", "2026-11-03"]
+    assert charts["charts/aapl.html"]["series"]["ema20"] == [1.0, None]
+
+
+def test_chart_page_shows_stage_and_levels(tmp_path: Path):
+    row = _row()
+    row.phase = "CONFIRMED_EARLY"
+    row.entry_timing = {"confirmation_age": 2}
+    row.levels = {"target_ema": 101.5, "note": "text level"}
+    render_day(_model([row]), tmp_path, _charts())
+    page = (tmp_path / "charts" / "aapl.html").read_text()
+    assert "CONFIRMED_EARLY" in page and "confirmation_age" in page
+    assert "target_ema" in page and "101.5" in page and "text level" in page
+
+
+def test_render_day_clears_stale_charts(tmp_path: Path):
+    (tmp_path / "charts").mkdir()
+    (tmp_path / "charts" / "old.html").write_text("x")
+    render_day(_model(), tmp_path, _charts())
+    assert not (tmp_path / "charts" / "old.html").exists()
+
+
+def test_published_layout_links_resolve(tmp_path: Path):
+    day = tmp_path / "days" / "2026-11-03"
+    render_day(_model(), day, _charts())
+    render_root(["2026-11-03", "2026-11-02"], tmp_path)
+    pages = [tmp_path / "index.html", *day.rglob("*.html")]
+    assert len(pages) == 3
+    for page in pages:
+        text = page.read_text()
+        for ref in re.findall(r'(?:href|src)="([^"#]+)"', text):
+            if ref.startswith(("http:", "https:")) or "2026-11-02" in ref:
+                continue  # earlier day not rendered in this fixture
+            target = (page.parent / ref).resolve()
+            if target.is_dir():
+                target = target / "index.html"
+            assert target.is_file(), f"{page.name}: {ref}"
