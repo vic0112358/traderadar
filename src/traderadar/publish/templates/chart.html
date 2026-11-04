@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$symbol $setup</title>
+<style>body{font:14px system-ui,sans-serif;margin:16px;max-width:1100px;color:#1a1a1a;background:#fff}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:4px 8px;text-align:left}footer{margin-top:24px;color:#555}@media (prefers-color-scheme:dark){body{color:#ddd;background:#111}th,td{border-color:#444}a{color:#8ab4f8}footer{color:#aaa}}</style>
+<style>.wrap{display:flex;flex-wrap:wrap;gap:16px}#chart{flex:1 1 600px;height:480px}.side{flex:1 1 280px}.toggles label{display:block}</style>
+</head>
+<body>
+<p><a href="../index.html">Back to $session</a></p>
+<h1>$symbol $setup</h1>
+<div class="toggles">$toggles</div>
+<div class="wrap">
+<div id="chart"></div>
+<div class="side"><h2>Score components</h2>$components</div>
+</div>
+<script type="application/json" id="payload">$payload</script>
+<script src="../../assets/lightweight-charts.standalone.production.js"></script>
+<script>
+(function () {
+  var data = JSON.parse(document.getElementById("payload").textContent);
+  var LC = window.LightweightCharts;
+  if (!LC || !data.dates.length) { return; }
+  var chart = LC.createChart(document.getElementById("chart"), { autoSize: true });
+  function points(key) {
+    var out = [];
+    for (var i = 0; i < data.dates.length; i++) {
+      var v = data.series[key][i];
+      out.push(v === null ? { time: data.dates[i] } : { time: data.dates[i], value: v });
+    }
+    return out;
+  }
+  var candles = chart.addSeries(LC.CandlestickSeries, {});
+  candles.setData(data.dates.map(function (d, i) {
+    return { time: d, open: data.series.open[i], high: data.series.high[i],
+             low: data.series.low[i], close: data.series.close[i] };
+  }).filter(function (c) { return c.open !== null && c.high !== null && c.low !== null && c.close !== null; }));
+  var volume = chart.addSeries(LC.HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "vol" });
+  chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+  volume.setData(points("volume"));
+  var layers = {};
+  Object.keys(data.groups).forEach(function (group, gi) {
+    if (group === "Price and volume") { return; }
+    layers[group] = data.groups[group].map(function (key) {
+      var opts = { lineWidth: 1, title: key, visible: data.visible.indexOf(group) >= 0 };
+      if (data.priceScaleGroups.indexOf(group) < 0) { opts.priceScaleId = "g" + gi; }
+      var s = chart.addSeries(LC.LineSeries, opts);
+      s.setData(points(key));
+      return s;
+    });
+  });
+  document.querySelectorAll("input[data-group]").forEach(function (box) {
+    box.addEventListener("change", function () {
+      layers[box.getAttribute("data-group")].forEach(function (s) { s.applyOptions({ visible: box.checked }); });
+    });
+  });
+  chart.timeScale().fitContent();
+})();
+</script>
+<footer>$disclaimer</footer>
+</body>
+</html>
