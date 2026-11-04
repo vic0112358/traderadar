@@ -566,7 +566,9 @@ def publish(
     build_dir: Path | None = typer.Option(
         None, "--build-dir", help="Local build directory (default <data_dir>/publish/<scan_id>)."
     ),
-    no_push: bool = typer.Option(False, "--no-push", help="Commit locally without pushing."),
+    no_push: bool = typer.Option(
+        False, "--no-push", help="Render locally only; do not touch gh-pages."
+    ),
 ) -> None:
     """Render a saved scan and publish it to the gh-pages branch."""
     options: Options = ctx.obj
