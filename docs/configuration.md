@@ -85,3 +85,20 @@ convention applies.
 bypassing basic eligibility; `--deep` without selection is rejected.
 `--reconcile` rechecks deep history only for PASS or explicitly overridden symbols.
 Refresh TTL, failure retry and reconciliation decisions are stage-aware.
+
+## Technical feature settings
+
+Feature calculations are offline. These keys also accept the corresponding
+`TRADERADAR_` environment overrides:
+
+| Key | Default | Purpose |
+|---|---:|---|
+| `feature_cmf_period` | 20 | CMF lookback in daily or weekly bars (2–252) |
+| `feature_pivot_width` | 5 | Bars on each side of a confirmed swing (1–50) |
+| `feature_level_max_age` | 252 | Pivot candidate lifetime in selected-timeframe bars (1–1000) |
+
+Price calculations use provider split-adjusted OHLC without dividend adjustments.
+MACD uses (12,26,9); RSI/ATR use 14; StochRSI uses (14,14,3,3). Standalone
+EMA20/50/100/200 and associated trend/location metrics apply only to daily bars.
+Weekly MACD retains its internal EMA smoothing. Period levels use completed
+calendar weeks/months, rather than rolling approximations.

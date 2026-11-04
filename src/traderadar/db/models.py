@@ -13,6 +13,7 @@ from sqlalchemy import (
     Date,
     Float,
     ForeignKey,
+    Index,
     String,
     UniqueConstraint,
 )
@@ -183,5 +184,40 @@ class EligibilityAssessment(Base):
     assessed_at: Mapped[str] = mapped_column(String)
 
     @validates("assessed_at")
+    def validate_timestamp(self, _key: str, value: str) -> str:
+        return serialize_timestamp(datetime.fromisoformat(value))
+
+
+class FeatureObservation(Base):
+    """Immutable observations: revised dependencies create a new audit row."""
+
+    __tablename__ = "feature_snapshots"
+    __table_args__ = (
+        UniqueConstraint(
+            "security_id",
+            "provider",
+            "timeframe",
+            "session_date",
+            "version",
+            "config_fingerprint",
+            "input_fingerprint",
+        ),
+        CheckConstraint("timeframe IN ('1d', '1w')"),
+        Index(
+            "ix_feature_snapshots_lookup", "security_id", "provider", "timeframe", "session_date"
+        ),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    security_id: Mapped[int] = mapped_column(ForeignKey("securities.id"), index=True)
+    provider: Mapped[str] = mapped_column(String)
+    timeframe: Mapped[str] = mapped_column(String)
+    session_date: Mapped[date] = mapped_column(Date)
+    version: Mapped[str] = mapped_column(String)
+    config_fingerprint: Mapped[str] = mapped_column(String)
+    input_fingerprint: Mapped[str] = mapped_column(String)
+    computed_at: Mapped[str] = mapped_column(String, index=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+    @validates("computed_at")
     def validate_timestamp(self, _key: str, value: str) -> str:
         return serialize_timestamp(datetime.fromisoformat(value))

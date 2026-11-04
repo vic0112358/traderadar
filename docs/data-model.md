@@ -73,3 +73,22 @@ completed bars, coverage bounds, gaps, freshness, deep request attempts/successe
 and the configured history minimum. Existing deeper observations remain retained
 even when basic eligibility fails or is unknown. All timestamps retain the New
 York ISO-offset convention above.
+
+## Milestone 3 feature snapshots
+
+Migration `0004_feature_snapshots` adds immutable `feature_snapshots` observations:
+
+- Security FK, provider, timeframe (`1d`/`1w`) and completed-bar date.
+- Calculation version, configuration and input fingerprints.
+- Readable New York computed-at timestamp and complete JSON payload.
+
+The payload holds values, per-feature status/reasons/warnings/seed diagnostics,
+adjustment version, source observation time, segment/weekly provenance and the
+reconstructed-history label. Uniqueness spans security/provider/timeframe/date/
+version/configuration/input fingerprints. Corrections add observations instead
+of overwriting prior evidence; returning to an earlier input fingerprint reuses
+that observation. Status resolves the matching current dependency fingerprint.
+
+Default runs persist latest daily/weekly results. `--since` additionally persists
+historical completed bars. Existing materialized dates are rechecked on corrections
+using full initialization context. Daily and weekly results coexist.

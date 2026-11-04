@@ -32,6 +32,9 @@ class Settings(BaseModel):
     recent_window_days: int = Field(default=90, ge=45, le=365)
     recent_extension_days: int = Field(default=180, ge=45, le=730)
     exclude_leveraged_inverse_etfs: bool = True
+    feature_cmf_period: int = Field(default=20, ge=2, le=252)
+    feature_pivot_width: int = Field(default=5, ge=1, le=50)
+    feature_level_max_age: int = Field(default=252, ge=1, le=1000)
 
     @model_validator(mode="after")
     def check_recent_window(self) -> Self:
@@ -97,6 +100,9 @@ def load_settings(
         "recent_window_days",
         "recent_extension_days",
         "exclude_leveraged_inverse_etfs",
+        "feature_cmf_period",
+        "feature_pivot_width",
+        "feature_level_max_age",
     ):
         if (value := env.get(f"TRADERADAR_{key.upper()}")) is not None:
             values[key] = value

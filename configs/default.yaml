@@ -1,2 +1,7 @@
 timezone: America/New_York
 busy_timeout_ms: 5000
+
+# Offline technical features; periods count selected timeframe bars.
+feature_cmf_period: 20
+feature_pivot_width: 5
+feature_level_max_age: 252

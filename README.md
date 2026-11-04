@@ -1,12 +1,12 @@
 # TradeRadar
 
 TradeRadar is an offline-first market-analysis package for US-listed stocks and
-ETFs. Milestones 1 and revised 2 are implemented: typed configuration, Typer CLI,
+ETFs. Milestones 1, revised 2 and 3 are implemented: typed configuration, Typer CLI,
 SQLite migrations, security identities, public listings, staged daily-price
-caching, and persisted basic-eligibility assessments. It provides analysis only
-and does not place broker orders.
+caching, persisted basic-eligibility assessments, and offline daily/weekly technical
+features. It provides analysis only and does not place broker orders.
 
-Milestone 3 is next: shared technical indicators and per-feature readiness.
+Milestone 3 adds shared technical indicators and per-feature readiness.
 Strategy screening, options, recommendation tracking and scheduling come later.
 
 ## Setup
@@ -61,7 +61,7 @@ when eligibility changes. Retries, freshness and reconciliation are stage-aware.
 |---|---|
 | Basic eligibility | PASS/FAIL/UNKNOWN from recent price, 30-session average volume and security/ETF rules |
 | History readiness | MISSING/INCOMPLETE/STALE/READY from coverage, gaps, freshness and a configurable minimum (250 sessions default) |
-| Feature readiness — planned in Milestone 3 | Whether each indicator has valid inputs and sufficient warm-up |
+| Feature readiness — Milestone 3 | Whether each indicator has valid inputs and sufficient warm-up |
 
 Basic defaults require latest completed raw close above $10 and 30-session average
 volume above 1 million. Confirmed leveraged/inverse ETFs are excluded by default.
@@ -69,7 +69,7 @@ Unknown ETF classification is a warning and permits deep history when the other
 checks pass. Missing required price/volume observations remain unresolved.
 
 A passing security can still have insufficient long-term history. A recent-only
-security may eventually support short-window indicators while EMA200 remains
+security can support short-window indicators while EMA200 remains
 unavailable. Neither basic PASS nor history READY is a trade recommendation.
 
 ## Manual deep-history override
@@ -86,16 +86,38 @@ uv run traderadar data sync --deep --symbol SPY --reconcile
 price corrections preserve revision history. Robinhood option observations and
 cron integration remain deferred.
 
-## Next: Milestone 3
+## Technical features — Milestone 3
 
-The shared engine will calculate EMA/slopes/distances, RSI/StochRSI, ATR,
-volume/relative volume and volatility from cached completed sessions. It will
-report readiness per feature, preserve versioned snapshots, and recompute affected
-outputs after corrected bars. It will operate offline and leave basic eligibility
-unchanged. `features compute` is planned and is not implemented yet.
+The shared engine calculates EMA/slopes/distances, RSI/StochRSI, MACD(12,26,9), ATR,
+volume/relative volume, CMF, volatility, previous week/month highs/lows, confirmed-pivot
+support/resistance and premium/discount/equilibrium from cached completed sessions.
+It supports daily and weekly charts, using completed weekly candles aggregated
+from cached daily bars. Standalone EMA trend/location metrics are daily-only;
+weekly MACD still uses EMA smoothing internally. It reports readiness per feature
+and timeframe, preserves versioned snapshots, and recomputes affected
+outputs after corrected bars. It operates offline and leaves basic eligibility
+unchanged. Run the database upgrade before using these commands:
+
+```bash
+uv run traderadar db upgrade
+uv run traderadar features compute --symbol AAPL --symbol SPY --timeframe both
+uv run traderadar --format json features status --symbol AAPL --timeframe both
+# Default selection: active basic PASS securities; daily by default.
+uv run traderadar features compute --timeframe both
+# Historical materialization, with preceding calculation history retained.
+uv run traderadar features compute --symbol AAPL --since 2026-01-01
+```
+
+Use `--all-cached` to calculate partial features for other active cached securities.
+Prices are split-adjusted without dividend adjustments, matching the selected chart
+setting. Weekly candles must cover complete exchange weeks. Default runs save the
+latest snapshot; unchanged runs reuse results, while corrections retain audit rows.
+A numerical feature may be available but still carry a seed-maturity warning.
 
 See [the revised Milestone 3 scope](docs/milestone-3.md) for deliverables,
 adjustment/warm-up decisions and acceptance checks.
+The [Milestone 3 implementation plan](plans/milestone_3_implementation.md) lists
+all indicators, exact calculation conventions, storage behavior and implementation tasks.
 
 ## Documentation and validation
 

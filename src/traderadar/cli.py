@@ -3,6 +3,7 @@
 import json
 import os
 from dataclasses import dataclass
+from datetime import date
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,8 @@ cache_app = typer.Typer(help="Inspect market-data coverage and freshness.")
 app.add_typer(universe_app, name="universe")
 app.add_typer(data_app, name="data")
 app.add_typer(cache_app, name="cache")
+features_app = typer.Typer(no_args_is_help=True, help="Compute offline daily and weekly features.")
+app.add_typer(features_app, name="features")
 
 
 class OutputFormat(StrEnum):
@@ -237,3 +240,90 @@ def cache_status(
 ) -> None:
     """Report coverage and freshness from cached data without provider downloads."""
     _market_command(ctx, "cache", symbol)
+
+
+class FeatureTimeframe(StrEnum):
+    DAILY = "daily"
+    WEEKLY = "weekly"
+    BOTH = "both"
+
+
+def _feature_command(
+    ctx: typer.Context,
+    operation: str,
+    symbols: list[str] | None,
+    timeframe: FeatureTimeframe,
+    all_cached: bool = False,
+    since: str | None = None,
+) -> None:
+    options: Options = ctx.obj
+    engine = None
+    try:
+        if all_cached and symbols:
+            raise ConfigurationError("--all-cached cannot be combined with --symbol")
+        try:
+            since_date = date.fromisoformat(since) if since is not None else None
+        except ValueError as exc:
+            raise ConfigurationError("--since must be an ISO date (YYYY-MM-DD)") from exc
+        settings = _settings(options)
+        if not database_status(settings.database_path)["up_to_date"]:
+            raise DatabaseError(
+                "Database requires initialization or upgrade; run traderadar db upgrade"
+            )
+        from traderadar.features.contracts import FeatureConfig
+        from traderadar.features.service import FeatureService
+        from traderadar.market.calendar import NYSECalendar
+
+        engine = create_db_engine(settings.database_path, settings.busy_timeout_ms)
+        service = FeatureService(
+            lambda: session_scope(engine),
+            NYSECalendar(),
+            config=FeatureConfig(
+                cmf_period=settings.feature_cmf_period,
+                pivot_left=settings.feature_pivot_width,
+                pivot_right=settings.feature_pivot_width,
+                candidate_age=settings.feature_level_max_age,
+            ),
+            eligibility_settings={
+                "min_price": settings.min_price,
+                "min_average_volume": settings.min_average_volume,
+                "min_history_sessions": settings.min_history_sessions,
+                "exclude_leveraged_inverse_etfs": settings.exclude_leveraged_inverse_etfs,
+            },
+        )
+        if operation == "compute":
+            result = service.compute(
+                symbols, all_cached=all_cached, since=since_date, timeframe=timeframe.value
+            )
+        else:
+            result = service.status(symbols, timeframe=timeframe.value)
+        _emit(options, result)
+        if result.get("failed", 0):
+            raise typer.Exit(code=1)
+    except (TradeRadarError, ValueError, OSError) as exc:
+        _fail(options, exc)
+    finally:
+        if engine is not None:
+            engine.dispose()
+
+
+@features_app.command("compute")
+def features_compute(
+    ctx: typer.Context,
+    symbol: list[str] | None = typer.Option(None, "--symbol"),
+    timeframe: FeatureTimeframe = typer.Option(FeatureTimeframe.DAILY, "--timeframe"),
+    all_cached: bool = typer.Option(False, "--all-cached"),
+    since: str | None = typer.Option(None, "--since", help="Materialize history from YYYY-MM-DD."),
+) -> None:
+    """Compute cached-bar indicators; default selection is active basic PASS securities."""
+    _feature_command(ctx, "compute", symbol, timeframe, all_cached, since)
+
+
+@features_app.command("status")
+def features_status(
+    ctx: typer.Context,
+    symbol: list[str] | None = typer.Option(None, "--symbol"),
+    timeframe: FeatureTimeframe = typer.Option(FeatureTimeframe.DAILY, "--timeframe"),
+) -> None:
+    """Read saved feature snapshots and report outdated inputs without provider calls."""
+    _feature_command(ctx, "status", symbol, timeframe)

@@ -30,6 +30,6 @@ out-of-sample evidence; elapsed time alone does not authorize tuning. Scheduling
 and cron remain deferred.
 
 Milestone 2 implementation: see [ingestion](ingestion.md) for completed universe,
-cache and failure-recovery behavior. Milestone 3 is the next feature milestone;
-its indicator adjustment, initialization and warm-up conventions must be settled
-before implementation. Generic history READY does not certify every indicator.
+cache and failure-recovery behavior. Milestone 3 is implemented;
+its daily/weekly inputs, initialization and warm-up conventions are documented
+in the implementation plan. Milestone 4 strategy screening is next. Generic history READY does not certify every indicator.

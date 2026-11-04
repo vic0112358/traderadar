@@ -40,6 +40,8 @@ jobs:
           "$smoke_root/venv/bin/traderadar" --format json init
           "$smoke_root/venv/bin/traderadar" --format json db status
           "$smoke_root/venv/bin/traderadar" --format json db upgrade
+          "$smoke_root/venv/bin/traderadar" --format json features compute --timeframe both
+          "$smoke_root/venv/bin/traderadar" --format json features status --timeframe both
           "$smoke_root/venv/bin/traderadar" --format json init
           test -f .traderadar/config.yaml
           test -f .traderadar/traderadar.sqlite3

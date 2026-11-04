@@ -61,7 +61,7 @@ SQLite persistent store + refresh/freshness metadata
             v
 Shared feature engine
   - EMA20/50/100/200, slopes, distances, approach velocity
-  - RSI, StochRSI, ATR, volatility, volume
+  - RSI, StochRSI, MACD, ATR, volatility, volume
   - EQL/EQH, BOS/CHoCH, sweeps, support
   - fundamental quality, growth, fair-value ensemble
   - news and local LLM catalyst analysis
@@ -211,7 +211,7 @@ Basic eligibility defaults: latest raw close >$10, average volume >1M over the l
 |---|---|
 | Trend | EMA20, EMA50, EMA100, EMA200; 5/10-day normalized slopes; alignment |
 | EMA location | `(price - EMA) / EMA * 100`, direction and velocity of distance |
-| Momentum | RSI14; StochRSI(14,14,3,3) K/D; bullish/bearish crosses; age |
+| Momentum | RSI14; StochRSI(14,14,3,3) K/D; MACD(12,26,9) line/signal/histogram; bullish/bearish and zero-line crosses; age |
 | Volatility | ATR14, ATR%, realized volatility, gap and daily move / ATR |
 | Volume | 20/30-day averages, relative volume, confirmation |
 | SMC | confirmed pivots, EQL/EQH, BOS, CHoCH, sweeps, reclaim |
@@ -504,15 +504,19 @@ Report basic eligibility independently from nested history readiness: completed-
 
 ### Milestone 3 — Shared technical engine
 
+Implemented: versioned offline daily/weekly features and snapshots. See `plans/milestone_3_implementation.md` for confirmed formulas, CLI behavior and validation.
+
 Build a provider-independent technical engine over Milestone 2's cached completed-session bars. Keep three separate results: **basic eligibility** (whether normal ingestion authorizes deep history), **history readiness** (general cached coverage), and **feature readiness** (whether each indicator has valid inputs and enough warm-up). Neither a PASS nor the generic 250-session READY flag certifies every indicator. Compute available short-window features for recent-only securities, including FAIL/UNKNOWN securities useful to future shock monitoring; leave longer-window outputs explicitly unavailable when history is insufficient. Features never fetch data, extend history, or apply strategy gates.
 
-**Outputs:** EMA20/50/100/200; normalized 5/10-session EMA slopes; price-to-EMA percentage distance and distance change/approach; RSI14; StochRSI(14,14,3,3) K/D, crosses and event age; ATR14/ATR%, gaps and price moves relative to ATR; 20/30-session volume averages and relative volume; documented realized volatility. Shared features remain strategy-neutral. SMC, fundamentals, options and strategy rankings remain in their later milestones.
+**Timeframes:** support daily and weekly charts with independent calculation/readiness/snapshot identities. Aggregate complete weekly OHLCV offline from daily bars; all indicator windows count bars of the selected timeframe. Exclude standalone EMA20/50/100/200 and associated slopes/location/approach/alignment from weekly outputs. Weekly MACD retains its internal EMA smoothing. Report per-feature warm-up without automatic downloads.
 
-**Calculation contract:** before implementation, fix and document EMA/RSI/ATR initialization, smoothing, minimum bars and warm-up requirements per output (including extra slope/crossover bars), StochRSI scale and zero-range behavior, normalized slope formula, relative-volume denominator, volatility annualization, and missing/gapped-session behavior. Do not fill missing prices or replace unavailable features with zero. Preserve basic eligibility based on raw price/volume even if feature calculations use adjusted inputs.
+**Outputs:** EMA20/50/100/200; normalized 5/10-session EMA slopes; price-to-EMA percentage distance and distance change/approach; RSI14; StochRSI(14,14,3,3) K/D, crosses and event age; MACD(12,26,9) line/signal/histogram, histogram change and signal/zero-line cross ages; ATR14/ATR%, gaps and price moves relative to ATR; 20/30-session volume averages and relative volume; configurable CMF with change/zero-cross events; documented realized volatility. Also calculate previous completed week/month highs/lows, causally confirmed pivot support/resistance, dealing-range premium/discount/equilibrium, and level distances/interactions. Shared features remain strategy-neutral. Full SMC structure (BOS/CHoCH, order blocks, liquidity and FVG), fundamentals, options and strategy rankings remain in their later milestones. See `plans/milestone_3_implementation.md` for level anchoring and known-at timing contracts.
+
+**Calculation contract:** before implementation, fix and document EMA/RSI/ATR/MACD initialization, smoothing, minimum bars and warm-up requirements per output (including extra slope/crossover bars), StochRSI scale and zero-range behavior, normalized slope formula, relative-volume denominator, volatility annualization, and missing/gapped-session behavior. Do not fill missing prices or replace unavailable features with zero. Preserve basic eligibility based on raw price/volume even if feature calculations use adjusted inputs.
 
 **Price adjustment contract:** choose and version a consistent raw, split-adjusted or provider-total-return-adjusted OHLC policy before implementing indicators. If deriving adjusted OHLC from adjusted-close/raw-close factors, validate and label the derived series, apply factors consistently to all OHLC fields, and do not silently substitute raw bars when factors are missing. Keep volume treatment explicit and separate; adjusted-close factors include dividend effects and cannot automatically serve as split-only volume factors. Original raw prices/actions remain intact. Reference comparison must use the same input policy and seed conventions.
 
-**Persistence and incremental computation:** add migrated, dated/versioned feature snapshots with security/provider, session, feature/calculation/adjustment versions, input fingerprint, computed-at timestamp, values and per-feature readiness/reasons. Unchanged inputs avoid duplicate calculation/snapshots. Append or revision-aware computation must recompute all affected outputs from the earliest changed input with sufficient prior initialization context; recursive EMA/RSI/ATR effects can propagate through every later bar. Corrections to adjusted close, corporate actions or old gaps also invalidate affected derived inputs. Preserve superseded snapshots and distinguish session date from when observations/features became available; today's reconstructed history must not be presented as historically known evidence.
+**Persistence and incremental computation:** add migrated, dated/versioned feature snapshots with security/provider, session, feature/calculation/adjustment versions, input fingerprint, computed-at timestamp, values and per-feature readiness/reasons. Unchanged inputs avoid duplicate calculation/snapshots. Append or revision-aware computation must recompute all affected outputs from the earliest changed input with sufficient prior initialization context; recursive EMA/RSI/ATR effects can propagate through every later bar. Corrections to used OHLCV, corporate actions or old gaps also invalidate affected derived inputs; dividend-adjusted close is not used by the selected split-only policy. Preserve superseded snapshots and distinguish session date from when observations/features became available; today's reconstructed history must not be presented as historically known evidence.
 
 **CLI:** implement `traderadar features compute` with optional repeated `--symbol` selection and JSON summaries. It operates offline on cached data, reports computed/reused/unavailable outputs and data-quality reasons, and supports explicit computation on recent-only or basically ineligible symbols. Normal ingestion remains the sole owner of automatic deep-history selection; document any default feature-computation selection without discarding partial-history securities silently.
 

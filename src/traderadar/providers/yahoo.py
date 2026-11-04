@@ -1,4 +1,4 @@
-"""Explicit unadjusted Yahoo daily bars; retries belong to the ingestion service.
+"""Yahoo split-adjusted, dividend-unadjusted OHLC; retries belong to the ingestion service.
 
 Download semantics: https://github.com/ranaroussi/yfinance/blob/main/yfinance/multi.py
 """
