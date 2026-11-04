@@ -120,3 +120,14 @@ def test_explicit_direction_and_leverage_markers(name, leveraged, inverse):
     listing = parse_directory(source, nasdaq=True)[1]
     assert listing.leveraged is leveraged
     assert listing.inverse is inverse
+
+
+def test_new_directory_exchange_code_preserved_without_guessing() -> None:
+    text = (
+        "ACT Symbol|Security Name|Exchange|Test Issue|ETF\n"
+        "DDS|Dillards Common Stock|F|N|N\n"
+        "File Creation Time: 1010202612:00||||\n"
+    )
+    record = parse_directory(text, nasdaq=False)[0]
+    assert record.exchange == "NASDAQ_DIRECTORY:F"
+    assert record.symbol == "DDS"

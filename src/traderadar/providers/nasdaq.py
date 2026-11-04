@@ -50,7 +50,12 @@ def parse_directory(text: str, *, nasdaq: bool) -> list[Listing]:
         ):
             continue
         symbol = row[symbol_key].strip()
-        exchange = "NASDAQ" if nasdaq else EXCHANGES.get(row["Exchange"])
+        code = row.get("Exchange", "").strip()
+        # Preserve new source codes explicitly rather than guessing a venue or
+        # rejecting an otherwise complete directory when Nasdaq adds a market.
+        exchange = "NASDAQ" if nasdaq else EXCHANGES.get(code, f"NASDAQ_DIRECTORY:{code}")
+        if not nasdaq and not re.fullmatch(r"[A-Z]", code):
+            raise ProviderError("Invalid directory exchange code")
         if not symbol or not exchange:
             raise ProviderError("Unknown exchange or empty directory symbol")
         leveraged = True if re.search(r"\b(leveraged|[234]x)\b", name, re.I) else None

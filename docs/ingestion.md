@@ -60,3 +60,12 @@ volatile in-memory queue.
 
 Provider references: [Nasdaq directory definitions](https://www.nasdaqtrader.com/trader.aspx?id=symboldirdefs)
 and [yfinance download contract](https://ranaroussi.github.io/yfinance/reference/api/yfinance.download.html).
+
+Live validation (October 11, 2026): universe update returned 11,375 securities;
+AAPL and SPY each cached 502 daily observations from October 9, 2024 through
+October 9, 2026. A repeated sync skipped both symbols. New directory exchange
+codes are preserved as `NASDAQ_DIRECTORY:<code>` until a verified venue mapping
+is available. SPY's prices were fresh and gap-free, but screening eligibility
+remained unknown because this listing source did not confirm leverage/inverse
+classification. Other securities remained unpriced because only AAPL/SPY were
+selected for this live test.
