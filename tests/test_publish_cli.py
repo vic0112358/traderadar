@@ -74,6 +74,8 @@ def test_no_push_builds_locally_only(
     assert payload["rows"] == 1
     assert (build / "index.html").exists()
     assert _git(origin, "branch", "--list").strip() == ""
+    assert _git(work, "branch", "--list", "gh-pages") == ""
+    assert _git(work, "worktree", "list").count("\n") == 0
 
 
 def test_dirty_worktree_is_refused(
@@ -91,7 +93,6 @@ def test_dirty_worktree_is_refused(
         "publish",
         "--scan-id",
         "scan-1",
-        "--no-push",
         "--build-dir",
         str(tmp_path / "b"),
     ]
@@ -102,6 +103,44 @@ def test_dirty_worktree_is_refused(
     assert result.exit_code == 1
     assert "uncommitted" in json.loads(result.stdout)["error"]
     assert not (worktree / "days" / "2026-10-15" / "stray.txt").exists()
+
+
+def test_no_push_adds_no_commit_to_gh_pages(
+    repo_cwd: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work, origin = repo_cwd
+    runner = CliRunner()
+    assert runner.invoke(app, ["init"]).exit_code == 0
+    monkeypatch.setattr(
+        "traderadar.publish.service.load_scan",
+        lambda data_dir, scan_id: (manifest(), report({})),
+    )
+    base = [
+        "--format",
+        "json",
+        "publish",
+        "--scan-id",
+        "scan-1",
+        "--build-dir",
+        str(tmp_path / "b"),
+    ]
+    assert runner.invoke(app, base).exit_code == 0
+    before = _git(work, "rev-parse", "gh-pages")
+    assert runner.invoke(app, [*base, "--no-push"]).exit_code == 0
+    assert _git(work, "rev-parse", "gh-pages") == before
+    assert _git(origin, "rev-parse", "gh-pages") == before
+
+
+def test_outside_git_repository_is_configuration_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    monkeypatch.chdir(plain)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    result = CliRunner().invoke(app, ["--format", "json", "publish", "--scan-id", "x"])
+    assert result.exit_code == 2
+    assert "git repository" in json.loads(result.stdout)["error"]
 
 
 def test_cli_help_lists_publish_options() -> None:

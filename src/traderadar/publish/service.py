@@ -21,7 +21,14 @@ from traderadar.publish.model import build_day_model
 from traderadar.publish.render import render_day, render_root
 from traderadar.reports.export import load_scan
 
-PROVIDER = "yfinance"
+
+def _scan_provider() -> str:
+    """The provider the scan command's service uses, so charts read the same snapshots."""
+    import inspect
+
+    from traderadar.strategies.service import LongCallScanService
+
+    return inspect.signature(LongCallScanService).parameters["provider"].default
 
 
 @dataclass
@@ -54,6 +61,7 @@ def publish_scan(
     manifest, report = load_scan(settings.data_dir, scan_id)
     day = manifest.expected_session.isoformat()
 
+    provider = _scan_provider()
     engine = create_db_engine(settings.database_path, settings.busy_timeout_ms)
     try:
         with session_scope(engine) as session:
@@ -62,7 +70,7 @@ def publish_scan(
             for candidates in report.ranked_candidates.values():
                 for c in candidates:
                     series = load_chart_series(
-                        session, c.security_id, PROVIDER, manifest.expected_session
+                        session, c.security_id, provider, manifest.expected_session
                     )
                     if series.dates:
                         charts[(c.security_id, c.setup.value)] = series
@@ -77,6 +85,13 @@ def publish_scan(
         for c in candidates
         if (c.security_id, c.setup.value) in charts
     }
+
+    if not push:
+        # Local preview only: gh-pages is not touched, so nothing can be pushed later by accident.
+        render_day(model, build_dir, by_path)
+        return PublishResult(
+            day=day, rows=len(model.rows), charts=len(charts), commit=None, build_dir=build_dir
+        )
 
     worktree = settings.data_dir / "publish" / "gh-pages-worktree"
     ensure_worktree(repo, worktree)

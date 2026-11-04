@@ -548,6 +548,17 @@ def scan_long_call(
             engine.dispose()
 
 
+def _git_root() -> Path:
+    import subprocess
+
+    result = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False
+    )
+    if result.returncode != 0:
+        raise ConfigurationError("Not inside a git repository; run traderadar in the repository")
+    return Path(result.stdout.strip())
+
+
 @app.command("publish")
 def publish(
     ctx: typer.Context,
@@ -566,7 +577,7 @@ def publish(
         try:
             settings = _settings(options)
             target = build_dir or settings.data_dir / "publish" / scan_id
-            result = publish_scan(settings, scan_id, target, push=not no_push, repo=Path.cwd())
+            result = publish_scan(settings, scan_id, target, push=not no_push, repo=_git_root())
         except PublishError as exc:
             raise OSError(str(exc)) from exc
         _emit(
