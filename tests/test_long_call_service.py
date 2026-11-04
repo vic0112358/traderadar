@@ -130,17 +130,17 @@ def test_fail_not_default_selected_and_filters_validated(setup):
         scan.scan(limit=0)
 
 
-def test_saved_warmup_excludes_only_unavailable_families(setup):
+def test_recent_ipo_missing_full_window_is_not_evaluable(setup):
     scan, feature, factory, sid, bars = setup
-    # A recent IPO can have valid short EMA features but no long EMA.
+    # Short EMA features do not establish complete 52-week eligibility.
     with factory() as session:
         for row in list(session.scalars(select(DailyPrice)))[:-55]:
             session.delete(row)
     assert feature.compute(["ABC"])["failed"] == 0
     report = scan.scan(["ABC"])
     states = {a.setup.value: a.state for a in report.assessments}
-    assert states["CORE_EMA20_PULLBACK"] != ScanState.NOT_EVALUABLE
-    assert states["CORE_EMA50_PULLBACK"] != ScanState.NOT_EVALUABLE
+    assert states["CORE_EMA20_PULLBACK"] == ScanState.NOT_EVALUABLE
+    assert states["CORE_EMA50_PULLBACK"] == ScanState.NOT_EVALUABLE
     assert states["TACTICAL_EMA200_BOUNCE"] == ScanState.NOT_EVALUABLE
 
 
@@ -231,3 +231,139 @@ def test_rank_uses_confirmation_then_coverage_normalized_and_ties(setup, monkeyp
     expected[0].score.technical_normalized = 95
     report = scan.scan(["ABC"])
     assert next(iter(report.ranked_candidates.values()))[0].setup.value == "CORE_EMA20_PULLBACK"
+    expected[0].phase = "RECOVERED_EXTENDED"
+    expected[0].state = ScanState.TECHNICAL_CONFIRMATION
+    expected[1].phase = "EARLY_REVERSAL"
+    report = scan.scan(["ABC"])
+    assert next(iter(report.ranked_candidates.values()))[0].phase == "EARLY_REVERSAL"
+
+
+def test_previous_feature_version_requires_current_recompute(setup):
+    scan, feature, factory, sid, bars = setup
+    from traderadar.features.contracts import FeatureConfig
+
+    previous = FeatureService(
+        factory,
+        scan.calendar,
+        config=FeatureConfig(calculation_version="TECHNICAL_V1.2.0"),
+        clock=lambda: NOW,
+    )
+    assert previous.compute(["ABC"])["failed"] == 0
+    outdated = scan.scan(["ABC"])
+    assert not outdated.errors
+    assert all(a.state == ScanState.NOT_EVALUABLE for a in outdated.assessments)
+    assert all(any("OUTDATED_FEATURES" in r for r in a.reasons) for a in outdated.assessments)
+    assert feature.compute(["ABC"])["failed"] == 0
+    current = scan.scan(["ABC"])
+    assert not current.errors
+    assert all(not any("OUTDATED_FEATURES" in r for r in a.reasons) for a in current.assessments)
+    with factory() as session:
+        assert len(list(session.scalars(select(FeatureObservation)))) == 2
+
+
+def test_v2_namespace_changes_with_config_and_preserves_v1_payload(setup):
+    scan, feature, factory, sid, bars = setup
+    from copy import deepcopy
+
+    from traderadar.strategies import repository
+
+    legacy_payload = {
+        "assessment": {"score_contract": "CORE_LONG_CALL_V1", "score": {"configured_max": 75}},
+        "strategy_config": {"strategy_version": "LONG_CALL_V1"},
+    }
+    with factory() as session:
+        old, added = repository.save(
+            session,
+            security_id=sid,
+            profile="CORE",
+            setup="CORE_EMA20_PULLBACK",
+            strategy_version="LONG_CALL_V1",
+            config_fingerprint="legacy-v1",
+            signal_session=date(2026, 10, 9),
+            input_fingerprint="legacy-dependency",
+            observed_at=NOW,
+            state="DEVELOPING",
+            payload=deepcopy(legacy_payload),
+        )
+        assert added
+        old_id, old_candidate = old.id, old.candidate_id
+    feature.compute(["ABC"])
+    first = scan.scan(["ABC"])
+    assert first.strategy_version == "LONG_CALL_TIMING_V3"
+    assert all(a.candidate_id != old_candidate for a in first.assessments)
+    scan.config = scan.config.model_copy(update={"invalidation_atr_buffer": 0.75})
+    changed = scan.scan(["ABC"])
+    assert changed.persisted == 6 and not changed.errors
+    assert all(
+        a.candidate_id != b.candidate_id for a, b in zip(first.assessments, changed.assessments)
+    )
+    with factory() as session:
+        assert session.get(StrategyObservation, old_id).payload == legacy_payload
+        before = {
+            row.id: deepcopy(row.payload) for row in session.scalars(select(StrategyObservation))
+        }
+        upsert_bars(session, sid, [dict(bars[4], high=200)], "yfinance", NOW)
+    feature.compute(["ABC"])
+    assert scan.scan(["ABC"]).persisted == 6
+    with factory() as session:
+        assert all(
+            session.get(StrategyObservation, oid).payload == value for oid, value in before.items()
+        )
+
+
+def test_v2_phase_and_score_roundtrip_and_outcome_identity(setup, monkeypatch):
+    scan, feature, factory, sid, bars = setup
+    import traderadar.strategies.service as module
+    from traderadar.strategies.contracts import CandidateAssessment, TechnicalScore
+
+    item = CandidateAssessment(
+        security_id=sid,
+        symbol="ABC",
+        profile="CORE",
+        setup="CORE_EMA20_PULLBACK",
+        state="DEVELOPING",
+        score_contract="CORE_LONG_CALL_TIMING_V2",
+        signal_session=date(2026, 10, 9),
+        phase="EARLY_REVERSAL",
+        score=TechnicalScore(
+            components=[], earned_points=48, available_max=80, coverage=1, technical_normalized=60
+        ),
+        evidence={"entry_timing": {"phase": "EARLY_REVERSAL", "entry_fresh": True}},
+    )
+    monkeypatch.setattr(module, "evaluate_long_call", lambda *_: [item.model_copy(deep=True)])
+    first = scan.scan(["ABC"])
+    again = scan.scan(["ABC"])
+    assert first.persisted == 1 and again.reused == 1
+    frozen = again.assessments[0]
+    assert frozen.phase == "EARLY_REVERSAL"
+    assert frozen.score.configured_max == 80 and frozen.score.deferred_max == 20
+    assert frozen.evidence["entry_timing"]["entry_fresh"] is True
+    with factory() as session:
+        row = session.get(StrategyObservation, frozen.observation_id)
+        assert row.payload["assessment"]["phase"] == "EARLY_REVERSAL"
+    item.phase = "RECOVERED_EXTENDED"
+    changed = scan.scan(["ABC"])
+    assert changed.persisted == 1
+    assert changed.assessments[0].candidate_id == frozen.candidate_id
+    assert changed.assessments[0].observation_id != frozen.observation_id
+    assert frozen.phase == "EARLY_REVERSAL"
+
+
+def test_drawdown_fail_audited_and_excluded_without_deleting_prices(setup):
+    scan, feature, factory, sid, bars = setup
+    # A historical high in the 52-week window, outside bounded detector history.
+    with factory() as session:
+        upsert_bars(session, sid, [dict(bars[-100], high=300)], "yfinance", NOW)
+    feature.compute(["ABC"])
+    report = scan.scan(["ABC"])
+    assert not report.errors
+    assert all(a.state == ScanState.NO_SETUP for a in report.assessments)
+    assert report.ranked_candidates == {}
+    with factory() as session:
+        rows = list(session.scalars(select(StrategyObservation)))
+        assert len(rows) == 6
+        assert len(list(session.scalars(select(DailyPrice)))) == len(bars)
+        for row in rows:
+            gate = row.payload["inputs"]["eligibility_evidence"]["drawdown_52w"]
+            assert gate["status"] == "FAIL" and gate["high"] == 300
+            assert row.payload["assessment"]["evidence"]["drawdown_52w"] == gate

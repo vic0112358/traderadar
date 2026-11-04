@@ -61,12 +61,12 @@ class ScoreComponent(BaseModel):
 class TechnicalScore(BaseModel):
     components: list[ScoreComponent]
     earned_points: float
-    configured_max: float = 75
+    configured_max: float = 80
     available_max: float
     coverage: float
     technical_normalized: float | None
     full_strategy_max: float = 100
-    deferred_max: float = 25
+    deferred_max: float = 20
 
 
 class CandidateAssessment(BaseModel):
@@ -77,6 +77,7 @@ class CandidateAssessment(BaseModel):
     state: ScanState
     score_contract: str
     signal_session: date
+    phase: str | None = None
     score: TechnicalScore | None = None
     target_period: int | None = None
     target_ema: float | None = None

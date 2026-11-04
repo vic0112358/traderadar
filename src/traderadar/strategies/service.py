@@ -22,6 +22,7 @@ from traderadar.strategies.contracts import (
     SetupType,
     StrategyInput,
 )
+from traderadar.strategies.eligibility import drawdown_eligibility
 from traderadar.strategies.long_call import evaluate_long_call
 from traderadar.strategies.scoring import rank_key
 
@@ -37,6 +38,7 @@ class LongCallScanService:
         clock: Callable[[], datetime] = lambda: datetime.now(ZoneInfo("America/New_York")),
         provider: str = "yfinance",
         eligibility_settings: dict[str, Any] | None = None,
+        option_gate: Any = None,
     ):
         self.sessions, self.calendar, self.clock = session_factory, calendar, clock
         self.config = config or LongCallConfig()
@@ -47,6 +49,7 @@ class LongCallScanService:
             clock=clock,
             provider=provider,
             eligibility_settings=eligibility_settings,
+            option_gate=option_gate,
         )
         self.provider = provider
 
@@ -107,7 +110,9 @@ class LongCallScanService:
             and any(not s.value.startswith(profile + "_") for s in requested)
         ):
             raise ValueError("setup does not belong to selected profile")
-        selected, errors, context = self.features._select(symbols, False)
+        selected, errors, context, skips = self.features._select(symbols, False)
+        if symbols is not None:
+            selected.extend((row["security_id"], row["symbol"]) for row in skips)
         now = self.features._now()
         expected = self.calendar.latest_completed_session(now)
         report = ScanReport(
@@ -116,33 +121,50 @@ class LongCallScanService:
         for sid, symbol in selected:
             try:
                 with self.sessions() as session:
-                    bars = self.features._bars(session, sid, expected)
-                    daily, reason = self._resolve(session, sid, bars, "1d", now, expected)
-                    weekly, weekly_reason = (
-                        self._resolve(session, sid, bars, "1w", now, expected)
-                        if weekly_context
-                        else (None, None)
-                    )
                     eligibility = context.get(sid, {})
+                    gate = eligibility.get("option_gate")
+                    blocked = gate is not None and gate.get("status") != "PASS"
+                    if blocked:
+                        assert gate is not None
+                        bars = []
+                        daily = weekly = None
+                        reason = "LONG_DATED_OPTIONS_" + gate.get("status", "UNKNOWN")
+                        weekly_reason = None
+                        drawdown = {"status": "UNKNOWN", "reasons": [reason]}
+                    else:
+                        bars = self.features._bars(session, sid, expected)
+                        daily, reason = self._resolve(session, sid, bars, "1d", now, expected)
+                        weekly, weekly_reason = (
+                            self._resolve(session, sid, bars, "1w", now, expected)
+                            if weekly_context
+                            else (None, None)
+                        )
+                        drawdown = drawdown_eligibility(
+                            bars, self.calendar, expected, self.config.max_52week_drawdown_pct
+                        )
                     # Detector history is bounded; dependency verification uses full cached history.
                     span = max(self.config.pullback_lookback, self.config.resistance_lookback) + 1
                     scheduled = self.calendar.sessions(
                         expected - timedelta(days=span * 3 + 14), expected
                     )[-span:]
                     by_date = {bar.session_date: bar for bar in bars}
-                    bounded = [
-                        by_date.get(day)
-                        or FeatureBar(
-                            session_date=day,
-                            open=None,
-                            high=None,
-                            low=None,
-                            close=None,
-                            volume=None,
-                            provider=self.provider,
-                        )
-                        for day in scheduled
-                    ]
+                    bounded = (
+                        []
+                        if blocked
+                        else [
+                            by_date.get(day)
+                            or FeatureBar(
+                                session_date=day,
+                                open=None,
+                                high=None,
+                                low=None,
+                                close=None,
+                                volume=None,
+                                provider=self.provider,
+                            )
+                            for day in scheduled
+                        ]
+                    )
                     inputs = StrategyInput(
                         security_id=sid,
                         symbol=symbol,
@@ -152,11 +174,15 @@ class LongCallScanService:
                         daily_feature_id=daily.id if daily else None,
                         weekly_feature_id=weekly.id if weekly else None,
                         bars=bounded,
-                        eligibility_pass=bool(eligibility.get("eligible", False)),
-                        eligibility_evidence=eligibility.get(
-                            "basic_eligibility",
-                            {"status": "UNKNOWN", "reasons": ["INACTIVE_OR_UNKNOWN_SECURITY"]},
-                        ),
+                        eligibility_pass=not blocked and bool(eligibility.get("eligible", False)),
+                        eligibility_evidence={
+                            **eligibility.get(
+                                "basic_eligibility",
+                                {"status": "UNKNOWN", "reasons": ["INACTIVE_OR_UNKNOWN_SECURITY"]},
+                            ),
+                            **({"option_gate": gate} if gate is not None else {}),
+                            "drawdown_52w": drawdown,
+                        },
                         reasons=[reason] if reason else [],
                         warnings=["WEEKLY_" + weekly_reason] if weekly_reason else [],
                         observed_at=now,
@@ -239,6 +265,8 @@ class LongCallScanService:
             if limit is not None:
                 report.ranked_candidates[group] = candidates[:limit]
         report.counts = {
+            "option_gate_excluded": len(skips),
+            "option_gate_exclusions": skips,
             "states": dict(Counter(a.state.value for a in report.assessments)),
             "profiles": dict(Counter(a.profile.value for a in report.assessments)),
             "setups": dict(Counter(a.setup.value for a in report.assessments)),

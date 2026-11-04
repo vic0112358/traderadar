@@ -128,13 +128,13 @@ def evaluate_long_call(inputs: StrategyInput, config: LongCallConfig) -> list[Ca
             else 50
         )
         contract = (
-            "CORE_PULLBACK_V1"
+            "CORE_PULLBACK_TIMING_V3"
             if core
-            else "TACTICAL_BREAKOUT_V1"
+            else "TACTICAL_BREAKOUT_TIMING_V3"
             if breakout
-            else "TACTICAL_FIRST_BOUNCE_V1"
+            else "TACTICAL_FIRST_BOUNCE_TIMING_V3"
             if period == 50
-            else f"TACTICAL_EMA{period}_BOUNCE_V1"
+            else f"TACTICAL_EMA{period}_BOUNCE_TIMING_V3"
         )
         result = CandidateAssessment(
             security_id=inputs.security_id,
@@ -153,8 +153,31 @@ def evaluate_long_call(inputs: StrategyInput, config: LongCallConfig) -> list[Ca
             ),
         )
         results.append(result)
+        drawdown = inputs.eligibility_evidence.get("drawdown_52w")
+        if isinstance(drawdown, dict):
+            result.evidence["drawdown_52w"] = drawdown
         if not inputs.eligibility_pass:
             result.reasons.append("BASIC_ELIGIBILITY_NOT_PASS")
+            continue
+        if not isinstance(drawdown, dict) or drawdown.get("status") not in (
+            "PASS",
+            "FAIL",
+            "UNKNOWN",
+        ):
+            result.reasons.append("DRAWDOWN_52W_ELIGIBILITY_UNAVAILABLE")
+            continue
+        if drawdown["status"] != "PASS":
+            gate_reasons = drawdown.get("reasons")
+            if isinstance(gate_reasons, list):
+                result.reasons.extend(r for r in gate_reasons if isinstance(r, str))
+            result.reasons.append(
+                "DRAWDOWN_52W_LIMIT_REACHED"
+                if drawdown["status"] == "FAIL"
+                else "DRAWDOWN_52W_ELIGIBILITY_UNKNOWN"
+            )
+            result.reasons = list(dict.fromkeys(result.reasons))
+            if drawdown["status"] == "FAIL":
+                result.state = ScanState.NO_SETUP
             continue
         if inputs.reasons or inputs.daily is None:
             if inputs.daily is None:
@@ -220,14 +243,21 @@ def evaluate_long_call(inputs: StrategyInput, config: LongCallConfig) -> list[Ca
                 continue
             assert ema is not None and distance is not None
             maximum = max(float(b.close) for b in prior if b.close is not None)
-            result.evidence = {
-                "previous_max_close": maximum,
-                "pullback_atr_fraction": config.pullback_atr_fraction,
-                "current_reference_ema": ema,
-                "prior_sessions": [b.session_date.isoformat() for b in prior],
-            }
+            result.evidence.update(
+                {
+                    "previous_max_close": maximum,
+                    "pullback_atr_fraction": config.pullback_atr_fraction,
+                    "current_reference_ema": ema,
+                    "prior_sessions": [b.session_date.isoformat() for b in prior],
+                }
+            )
             outer = config.ema20_outer_distance if period == 20 else config.ema50_outer_distance
-            if atr == 0 or maximum - close < config.pullback_atr_fraction * atr or maximum <= ema:
+            timing = value(inputs, f"ema{period}_entry_timing")
+            episode_member = isinstance(timing, dict) and timing.get("touch_session") is not None
+            if atr == 0 or (
+                not episode_member
+                and (maximum - close < config.pullback_atr_fraction * atr or maximum <= ema)
+            ):
                 result.state = ScanState.NO_SETUP
                 result.reasons.append("NO_MEANINGFUL_PULLBACK")
                 continue
@@ -276,7 +306,7 @@ def evaluate_long_call(inputs: StrategyInput, config: LongCallConfig) -> list[Ca
             result.state = ScanState(state)
             result.reasons.extend(reasons)
             result.confirmation = confirmation
-            result.evidence = evidence
+            result.evidence.update(evidence)
             base = evidence.get("resistance") if breakout else evidence.get("cluster_low")
             if isinstance(base, (int, float)) and math.isfinite(base):
                 reference = {
@@ -293,6 +323,54 @@ def evaluate_long_call(inputs: StrategyInput, config: LongCallConfig) -> list[Ca
                 }
             else:
                 reference = {"reason": "INVALIDATION_CONTEXT_INCOMPLETE"}
+        timing = value(
+            inputs, "breakout20_entry_timing" if breakout else f"ema{period}_entry_timing"
+        )
+        result.evidence["entry_timing"] = timing
+        bias = value(inputs, "smc_structure_bias")
+        result.confirmation["bullish_smc"] = (
+            None if bias in (None, "UNKNOWN") else bias == "BULLISH"
+        )
+        if isinstance(timing, dict):
+            result.phase = timing.get("stage")
+            if result.phase in ("RECOVERED", "EXTENDED"):
+                result.phase = "RECOVERED_EXTENDED"
+            age = timing.get("confirmation_age")
+            extension = timing.get("move_since_confirmation_atr")
+            fresh = (
+                isinstance(age, (int, float))
+                and 0 <= age <= config.freshness_max_age
+                and isinstance(extension, (int, float))
+                and math.isfinite(extension)
+                and extension <= config.freshness_max_extension_atr
+            )
+            # Stored stage uses feature defaults; strategy thresholds control ranking.
+            if result.phase in ("EARLY_REVERSAL", "RECOVERED_EXTENDED"):
+                result.phase = "EARLY_REVERSAL" if fresh else "RECOVERED_EXTENDED"
+            if result.phase == "INVALIDATED":
+                result.state = ScanState.NO_SETUP
+                result.reasons.append("ENTRY_TIMING_INVALIDATED")
+            elif result.phase == "RECOVERED_EXTENDED":
+                if result.state == ScanState.TECHNICAL_CONFIRMATION:
+                    result.state = ScanState.DEVELOPING
+                result.warnings.append("RECOVERED_EXTENDED_WATCH_ONLY")
+            elif result.state == ScanState.TECHNICAL_CONFIRMATION and not fresh:
+                result.state = ScanState.DEVELOPING
+                result.warnings.append("ENTRY_FRESHNESS_NOT_CONFIRMED")
+            for key in ("target_price", "reward_risk", "headroom_atr"):
+                if timing.get(key) is None:
+                    result.warnings.append(f"ENTRY_{key.upper()}_UNKNOWN")
+            if timing.get("invalidation_price") is not None:
+                reference = {
+                    "kind": "CAUSAL_ENTRY_TIMING_INVALIDATION",
+                    "price": timing["invalidation_price"],
+                    "price_basis": config.supported_price_basis,
+                    "timing": timing,
+                }
+        else:
+            result.warnings.append("ENTRY_TIMING_UNKNOWN")
+            if result.state == ScanState.TECHNICAL_CONFIRMATION:
+                result.state = ScanState.DEVELOPING
         if result.state in (ScanState.DEVELOPING, ScanState.TECHNICAL_CONFIRMATION):
             result.score = technical_score(
                 inputs,
