@@ -11,6 +11,14 @@ from sqlalchemy.orm import Session
 
 from traderadar.db.models import FeatureObservation
 
+ENTRY_TIMING_KEYS = (
+    "ema20_entry_timing",
+    "ema50_entry_timing",
+    "ema100_entry_timing",
+    "ema200_entry_timing",
+    "breakout20_entry_timing",
+)
+ENTRY_TIMING_FIELDS = ("reference_price", "invalidation_price", "target_price")
 SERIES_GROUPS: dict[str, tuple[str, ...]] = {
     "Price and volume": ("open", "high", "low", "close", "volume"),
     "Trend": ("ema20", "ema50", "ema100", "ema200"),
@@ -34,12 +42,8 @@ SERIES_GROUPS: dict[str, tuple[str, ...]] = {
         "pml",
     ),
     "SMC": (),  # markers and lines built from stored events, not scalar series
-    "Entry timing": (
-        "ema20_entry_timing",
-        "ema50_entry_timing",
-        "ema100_entry_timing",
-        "ema200_entry_timing",
-        "breakout20_entry_timing",
+    "Entry timing": tuple(
+        f"{base}_{field}" for base in ENTRY_TIMING_KEYS for field in ENTRY_TIMING_FIELDS
     ),
 }
 LEVEL_KEYS = (
@@ -53,6 +57,7 @@ LEVEL_KEYS = (
 )
 SMC_BIAS_KEY = "smc_structure_bias"  # text label, shown in the side panel, never plotted
 DEFAULT_VISIBLE_GROUPS = ("Trend", "Bollinger", "Momentum")
+ENTRY_TIMING_SERIES = frozenset(SERIES_GROUPS["Entry timing"])
 SERIES_KEYS: tuple[str, ...] = tuple(key for keys in SERIES_GROUPS.values() for key in keys)
 
 
@@ -76,6 +81,21 @@ def window_start(end: date, months: int = 6) -> date:
 def chart_filename(symbol: str, setup: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", f"{symbol}-{setup}".lower()).strip("-")
     return f"{slug}.html"
+
+
+def _timing_value(values: dict[str, Any], key: str) -> float | None:
+    """Entry-timing series keys are '<feature>_<field>'; read the field of a READY object."""
+    for field_name in ENTRY_TIMING_FIELDS:
+        if key.endswith("_" + field_name):
+            entry = values.get(key[: -len(field_name) - 1])
+            if not isinstance(entry, dict) or entry.get("status") != "READY":
+                return None
+            obj = entry.get("value")
+            number = obj.get(field_name) if isinstance(obj, dict) else None
+            if isinstance(number, bool) or not isinstance(number, (int, float)):
+                return None
+            return float(number)
+    return None
 
 
 def _numeric(entry: Any, key: str = "") -> float | None:
@@ -152,7 +172,11 @@ def build_series(snapshots: list[tuple[date, dict[str, Any]]]) -> ChartSeries:
             if isinstance(bias.get("value"), str):
                 result.smc_bias = bias["value"]  # latest READY label wins
         for key in SERIES_KEYS:
-            result.series[key].append(_numeric(values.get(key), key))
+            result.series[key].append(
+                _timing_value(values, key)
+                if key in ENTRY_TIMING_SERIES
+                else _numeric(values.get(key), key)
+            )
         _collect_smc(values, result, seen)
     return result
 

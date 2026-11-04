@@ -20,7 +20,12 @@ from traderadar.publish.model import DISCLAIMER, DayModel, DayRow
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 LIBRARY = "lightweight-charts.standalone.production.js"
 # Groups drawn on the price scale; the rest get their own overlay scale in the page script.
-PRICE_SCALE_GROUPS = ("Trend", "Bollinger", "Levels and S/R")  # drawn on the price scale
+PRICE_SCALE_GROUPS = (
+    "Trend",
+    "Bollinger",
+    "Levels and S/R",
+    "Entry timing",
+)  # drawn on the price scale
 
 
 BOLLINGER_COLOR = "#7e57c2"
@@ -70,6 +75,14 @@ def _layout() -> dict[str, dict]:
             entry: dict = {"pane": 0, "scale": None, "hist": False, "style": 0}
             if group == "Bollinger":
                 entry["style"] = LINE_STYLE_DOTTED
+            if group == "Entry timing":  # solid reference, dashed invalidation, dotted target
+                entry["style"] = (
+                    2
+                    if key.endswith("invalidation_price")
+                    else 1
+                    if key.endswith("target_price")
+                    else 0
+                )
             if group not in PRICE_SCALE_GROUPS:
                 entry["scale"] = f"g{gi}"
             if group == "Risk and volume":

@@ -253,3 +253,13 @@ def test_smc_markers_lines_and_toggle_rendered(tmp_path: Path):
     assert re.search(r'data-group="SMC"(?! checked)', page)
     assert re.search(r'data-legend="SMC" hidden', page)
     assert 'data-group="Levels and S/R"' in page
+
+
+def test_entry_timing_line_styles(tmp_path: Path):
+    _three(tmp_path)
+    page = (tmp_path / "charts" / "aaa.html").read_text()
+    layout = json.loads(re.search(r'"layout": (\{.*?\}\}),\s*"colors"', page, re.S).group(1))
+    assert layout["ema20_entry_timing_reference_price"]["style"] == 0
+    assert layout["ema20_entry_timing_invalidation_price"]["style"] == 2
+    assert layout["ema20_entry_timing_target_price"]["style"] == 1
+    assert layout["ema20_entry_timing_reference_price"]["scale"] is None

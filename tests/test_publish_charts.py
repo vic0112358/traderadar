@@ -141,3 +141,28 @@ def test_levels_and_smc_are_separate_groups_both_off_by_default():
     assert not set(SERIES_GROUPS["SMC"]) & set(SERIES_GROUPS["Levels and S/R"])
     assert "Levels and S/R" not in DEFAULT_VISIBLE_GROUPS
     assert "SMC" not in DEFAULT_VISIBLE_GROUPS
+
+
+def test_entry_timing_fields_plotted_only_on_ready_dates():
+    from datetime import date
+
+    from traderadar.publish.charts import build_series
+
+    obj = {"reference_price": 10.0, "invalidation_price": 9.0, "target_price": 12.0}
+    snaps = [
+        (date(2026, 11, 2), {"values": {"ema20_entry_timing": {"status": "READY", "value": obj}}}),
+        (date(2026, 11, 3), {"values": {"ema20_entry_timing": {"status": "WARMUP", "value": obj}}}),
+        (date(2026, 11, 4), {"values": {}}),
+    ]
+    s = build_series(snaps).series
+    assert s["ema20_entry_timing_reference_price"] == [10.0, None, None]
+    assert s["ema20_entry_timing_invalidation_price"] == [9.0, None, None]
+    assert s["ema20_entry_timing_target_price"] == [12.0, None, None]
+
+
+def test_entry_timing_is_its_own_group_off_by_default():
+    from traderadar.publish.charts import DEFAULT_VISIBLE_GROUPS, SERIES_GROUPS
+
+    timing = set(SERIES_GROUPS["Entry timing"])
+    assert timing and not timing & set(SERIES_GROUPS["Levels and S/R"])
+    assert "SMC" in SERIES_GROUPS and "Entry timing" not in DEFAULT_VISIBLE_GROUPS
