@@ -13,6 +13,7 @@ dist/
 *.sqlite*
 *.db
 logs/
-reports/
+/reports/
 .serena/
 .superpowers/
+plans/
