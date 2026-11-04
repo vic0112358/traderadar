@@ -41,12 +41,14 @@ class IngestionService:
         recent_window_days: int = 90,
         recent_extension_days: int = 180,
         exclude_leveraged_inverse_etfs: bool = True,
+        option_gate: Any = None,
     ) -> None:
         if (
             min(bootstrap_years, batch_size, overlap_days, retry_attempts, reconciliation_days) < 1
             or min(retry_backoff_seconds, refresh_ttl_seconds) < 0
         ):
             raise ValueError("Ingestion limits must be positive; backoff/TTL cannot be negative")
+        self.option_gate = option_gate
         self.sessions = session_factory
         self.universe = universe_provider
         self.prices = bar_provider
@@ -218,6 +220,27 @@ class IngestionService:
                         errors = batch.errors
                     except Exception as exc:
                         batch, errors = None, {m[1]: str(exc) for m in pending}
+                    receipt_ids: dict[str, int] = {}
+                    if batch is not None and getattr(batch, "receipts", None):
+                        from pathlib import Path
+
+                        from traderadar.data_quality.repository import record_receipt
+                        from traderadar.data_quality.storage import ArtifactStore
+
+                        artifacts = getattr(self.prices, "artifacts", None) or ArtifactStore(
+                            Path(".traderadar/diagnostics")
+                        )
+                        with self.sessions() as session:
+                            identities = {symbol: sid for sid, symbol, _ in pending}
+                            for receipt in batch.receipts:
+                                saved = record_receipt(
+                                    session,
+                                    receipt,
+                                    artifacts,
+                                    security_id=identities.get(receipt.symbol_requested),
+                                    stage=stage,
+                                )
+                                receipt_ids[receipt.symbol_requested] = saved.id
                     for security_id, symbol, full_refresh in pending:
                         try:
                             if symbol in errors:
@@ -232,7 +255,12 @@ class IngestionService:
                             incomplete = None
                             with self.sessions() as session:
                                 summary = store.upsert_bars(
-                                    session, security_id, bars, self.provider, now
+                                    session,
+                                    security_id,
+                                    bars,
+                                    self.provider,
+                                    now,
+                                    receipt_id=receipt_ids.get(symbol),
                                 )
                                 cached = store.get_cached_bars(session, security_id, self.provider)
                                 dates = {
@@ -258,6 +286,7 @@ class IngestionService:
                                     summary=summary,
                                     error=incomplete,
                                     stage=stage,
+                                    receipt_id=receipt_ids.get(symbol),
                                 )
                             if incomplete:
                                 raise ValueError(incomplete)
@@ -270,6 +299,36 @@ class IngestionService:
                                 }
                             )
                         except Exception as exc:
+                            if symbol in receipt_ids:
+                                from traderadar.data_quality.contracts import QualityIssue
+                                from traderadar.data_quality.repository import record_issue
+                                from traderadar.db.models import MarketDataReceipt
+
+                                message = str(exc)
+                                classification = (
+                                    "incomplete_coverage"
+                                    if "Incomplete coverage" in message
+                                    else "non_session"
+                                    if "nontrading-session" in message
+                                    else "empty_response"
+                                    if "no completed-session" in message
+                                    else None
+                                )
+                                if classification:
+                                    with self.sessions() as session:
+                                        receipt_row = session.get(
+                                            MarketDataReceipt, receipt_ids[symbol]
+                                        )
+                                        assert receipt_row is not None
+                                        record_issue(
+                                            session,
+                                            receipt_row,
+                                            QualityIssue(
+                                                symbol=symbol,
+                                                classification=classification,
+                                                diagnostics={"stage": stage},
+                                            ),
+                                        )
                             failures.append((security_id, symbol, full_refresh))
                             if attempt + 1 == self.retry_attempts:
                                 result["failed"][symbol] = str(exc)
@@ -284,6 +343,7 @@ class IngestionService:
                                         requested_end=end,
                                         error=str(exc),
                                         stage=stage,
+                                        receipt_id=receipt_ids.get(symbol),
                                     )
                     pending = failures
                     if not pending:
@@ -384,6 +444,33 @@ class IngestionService:
             if (force_deep or row["basic_eligibility"]["status"] == "PASS")
             and (force_deep or row["symbol"] not in result["failed"])
         ]
+        gate_evidence: dict[int, dict[str, Any]] = {}
+        if self.option_gate is not None:
+            candidates = [
+                (row["security_id"], row["symbol"], row["basic_eligibility"].get("latest_close"))
+                for row in rows
+                if row["basic_eligibility"]["status"] == "PASS"
+                and row["symbol"] not in result["failed"]
+            ]
+            gate_evidence = self.option_gate.refresh_many(candidates)
+            blocked = [
+                row
+                for row in rows
+                if row["symbol"] in passing
+                and gate_evidence.get(row["security_id"], {}).get("status") != "PASS"
+            ]
+            result["option_gate"] = {
+                "evidence": gate_evidence,
+                "counts": dict(Counter(item["status"] for item in gate_evidence.values())),
+                "bypassed": [row["symbol"] for row in blocked] if force_deep else [],
+                "excluded": [row["symbol"] for row in blocked] if not force_deep else [],
+                "force_deep_override": force_deep,
+            }
+            if not force_deep:
+                passing = [
+                    symbol for symbol in passing if symbol not in {r["symbol"] for r in blocked}
+                ]
+                result["skipped"].extend(row["symbol"] for row in blocked)
         if passing:
             deep = self._sync_stage(passing, stage="deep", reconcile=reconcile)
             result["synced"].extend(deep["synced"])

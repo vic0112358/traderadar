@@ -5,6 +5,8 @@ from typing import Literal, Protocol, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from traderadar.data_quality.contracts import ProviderReceipt, QualityIssue
+
 
 class Listing(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
@@ -36,6 +38,8 @@ class DailyBar(BaseModel):
 
 
 class PriceBatch(BaseModel):
+    receipts: list[ProviderReceipt] = Field(default_factory=list)
+    issues: list[QualityIssue] = Field(default_factory=list)
     bars: dict[str, list[DailyBar]] = Field(default_factory=dict)
     errors: dict[str, str] = Field(default_factory=dict)
 
