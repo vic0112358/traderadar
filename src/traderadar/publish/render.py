@@ -23,12 +23,18 @@ LIBRARY = "lightweight-charts.standalone.production.js"
 PRICE_SCALE_GROUPS = ("Trend", "Bollinger", "Levels and SMC")  # drawn on the price scale
 
 
+BOLLINGER_COLOR = "#7e57c2"
+LINE_STYLE_DOTTED = 1  # lightweight-charts LineStyle.Dotted
+
+
 def _palette() -> dict[str, str]:
     """One fixed color per series key (golden-angle hues, stable across pages)."""
     colors = {}
     for i, key in enumerate(SERIES_KEYS):
         r, g, b = colorsys.hls_to_rgb((i * 0.61803398875) % 1.0, 0.45 + 0.08 * (i % 2), 0.7)
         colors[key] = f"#{round(r * 255):02x}{round(g * 255):02x}{round(b * 255):02x}"
+    for key in SERIES_GROUPS["Bollinger"]:  # one shared color for the three bands
+        colors[key] = BOLLINGER_COLOR
     return colors
 
 
@@ -43,7 +49,9 @@ def _layout() -> dict[str, dict]:
         for key in keys:
             if group == "Price and volume":
                 continue
-            entry: dict = {"pane": 0, "scale": None, "hist": False}
+            entry: dict = {"pane": 0, "scale": None, "hist": False, "style": 0}
+            if group == "Bollinger":
+                entry["style"] = LINE_STYLE_DOTTED
             if group not in PRICE_SCALE_GROUPS:
                 entry["scale"] = f"g{gi}"
             if group == "Risk and volume":

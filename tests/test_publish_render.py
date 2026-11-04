@@ -182,7 +182,12 @@ def test_chart_has_candles_subplots_and_fixed_colors(tmp_path: Path):
     assert "createPriceLine({ price: p" in a and "[30, 70]" in a
     assert "cdn" not in a.lower()
     colors = json.loads(re.search(r'"colors": (\{[^}]*\})', a).group(1))
-    assert len(set(colors.values())) == len(colors)
+    bb = ("bb_upper20", "bb_middle20", "bb_lower20")
+    assert len({colors[k] for k in bb}) == 1
+    assert len({v for k, v in colors.items() if k not in bb}) == len(colors) - 3
+    layout = json.loads(re.search(r'"layout": (\{.*?\}\}),\s*"colors"', a, re.S).group(1))
+    assert all(layout[k]["style"] == 1 for k in bb)
+    assert layout["ema20"]["style"] == 0
     assert re.search(r'"colors": (\{[^}]*\})', b).group(1) == re.search(
         r'"colors": (\{[^}]*\})', a
     ).group(1)

@@ -58,7 +58,7 @@ $notice
       if (lay.hist) {
         s = chart.addSeries(LC.HistogramSeries, { color: data.colors[key], title: key, visible: visible, priceLineVisible: false }, lay.pane);
       } else {
-        var opts = { color: data.colors[key], lineWidth: 1, title: key, visible: visible, priceLineVisible: false };
+        var opts = { color: data.colors[key], lineWidth: 1, lineStyle: lay.style, title: key, visible: visible, priceLineVisible: false };
         if (lay.scale) { opts.priceScaleId = lay.scale; }
         s = chart.addSeries(LC.LineSeries, opts, lay.pane);
       }
