@@ -77,7 +77,8 @@ def test_row_without_chart_keeps_row_with_no_link():
 def test_row_with_chart_and_watch_state():
     c = candidate(1, "AAA")
     charts = {(1, c.setup.value): ChartSeries(dates=["2026-10-15"], series={})}
-    model = build_day_model(report({"CORE": [c]}), manifest(), {1: "WATCHING"}, charts)
+    states = {(1, c.setup.value): "WATCHING"}
+    model = build_day_model(report({"CORE": [c]}), manifest(), states, charts)
     row = model.rows[0]
     assert row.chart_path == "charts/" + chart_filename("AAA", c.setup.value)
     assert row.watch_state == "WATCHING"
@@ -87,3 +88,12 @@ def test_rows_follow_ranked_group_order():
     a, b, c = candidate(1, "AAA"), candidate(2, "BBB"), candidate(3, "CCC")
     model = build_day_model(report({"Z": [a], "A": [b, c]}), manifest(), {}, {})
     assert [r.symbol for r in model.rows] == ["AAA", "BBB", "CCC"]
+
+
+def test_watch_state_is_per_setup_for_same_security():
+    a = candidate(1, "SEI")
+    b = candidate(1, "SEI").model_copy(update={"setup": SetupType.CORE_EMA50_PULLBACK})
+    states = {(1, a.setup.value): "WATCHING", (1, b.setup.value): "DEVELOPING"}
+    model = build_day_model(report({"CORE": [a, b]}), manifest(), states, {})
+    assert [r.watch_state for r in model.rows] == ["WATCHING", "DEVELOPING"]
+    assert model.disclaimer == "Technical screening output only. Not investment advice."

@@ -6,10 +6,7 @@ from traderadar.publish.charts import ChartSeries, chart_filename
 from traderadar.reports.contracts import ScanManifest
 from traderadar.strategies.contracts import ScanReport
 
-DISCLAIMER = (
-    "Research and education only. Not investment advice, a recommendation, or an "
-    "offer to buy or sell any security."
-)
+DISCLAIMER = "Technical screening output only. Not investment advice."
 
 
 @dataclass
@@ -37,10 +34,10 @@ class DayModel:
 def build_day_model(
     report: ScanReport,
     manifest: ScanManifest,
-    watch_states: dict[int, str],
+    watch_states: dict[tuple[int, str], str],
     charts: dict[tuple[int, str], ChartSeries],
 ) -> DayModel:
-    """Rows follow ranked group order; watch_states and charts key on security_id."""
+    """Rows follow ranked group order; watch_states and charts key on (security_id, setup)."""
     rows: list[DayRow] = []
     for candidates in report.ranked_candidates.values():
         for c in candidates:
@@ -55,7 +52,7 @@ def build_day_model(
                     phase=c.phase,
                     score=score.earned_points if score else None,
                     score_max=score.configured_max if score else None,
-                    watch_state=watch_states.get(c.security_id),
+                    watch_state=watch_states.get((c.security_id, setup)),
                     chart_path=(
                         f"charts/{chart_filename(c.symbol, setup)}"
                         if (c.security_id, setup) in charts
