@@ -51,3 +51,26 @@ JSON `db status` reports `database_path`, `exists`, `revision`, `head`, and
 upgrades add `status: upgraded`. Errors report `error` and `error_type` on JSON stdout. Configuration errors return
 exit code 2; storage/database errors return exit code 1. Text errors go to stderr.
 Successful JSON stdout is intended for automation and contains no text diagnostics.
+
+## Daily ingestion settings
+
+These flat YAML keys also support `TRADERADAR_<UPPERCASE_KEY>` overrides:
+
+| Key | Default | Purpose |
+|---|---:|---|
+| `bootstrap_years` | 2 | Initial/reconciliation history (minimum 2) |
+| `batch_size` | 50 | Symbols grouped per request (maximum 200) |
+| `overlap_days` | 10 | Calendar-day overlap for incremental corrections |
+| `retry_attempts` | 3 | Bounded attempts per failed request/symbol |
+| `retry_backoff_seconds` | 1 | Initial exponential retry delay |
+| `reconciliation_days` | 30 | Interval for deeper history checks |
+| `refresh_ttl_seconds` | 3600 | Fresh-success cooldown; failed work retries |
+
+Live commands require `db upgrade` before using an older database. Partial sync
+failures return exit code 1 with successful symbols retained in the summary.
+
+Eligibility settings (do not restrict downloads): `min_price` defaults to 10,
+`min_average_volume` to 1000000 (30-session average), `min_history_sessions` to
+30 (minimum 30), and `exclude_leveraged_inverse_etfs` to true. Unknown ETF leverage
+classification is explicit; when exclusion is enabled it cannot be treated as
+confirmed unleveraged. The same `TRADERADAR_` environment convention applies.

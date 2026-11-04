@@ -1,10 +1,21 @@
 """Stable security identity with deliberately nonunique current symbols."""
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
+from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import CheckConstraint, String
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Date,
+    Float,
+    ForeignKey,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, validates
 
 
@@ -60,3 +71,91 @@ class Security(Base):
     @validates("created_at", "updated_at")
     def validate_timestamp(self, _key: str, value: str) -> str:
         return serialize_timestamp(datetime.fromisoformat(value))
+
+
+class ProviderIdentifier(Base):
+    __tablename__ = "provider_identifiers"
+    __table_args__ = (UniqueConstraint("provider", "identifier"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    security_id: Mapped[int] = mapped_column(ForeignKey("securities.id"), index=True)
+    provider: Mapped[str] = mapped_column(String)
+    identifier: Mapped[str] = mapped_column(String)
+    created_at: Mapped[str] = mapped_column(String, default=timestamp_now)
+
+
+class SymbolAssignment(Base):
+    __tablename__ = "symbol_assignments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    security_id: Mapped[int] = mapped_column(ForeignKey("securities.id"), index=True)
+    symbol: Mapped[str] = mapped_column(String)
+    exchange: Mapped[str | None] = mapped_column(String)
+    source: Mapped[str] = mapped_column(String)
+    valid_from: Mapped[str] = mapped_column(String)
+    valid_to: Mapped[str | None] = mapped_column(String)
+    identity_status: Mapped[str] = mapped_column(String, default="UNVERIFIED")
+
+
+class UniverseMembership(Base):
+    __tablename__ = "universe_membership"
+    __table_args__ = (UniqueConstraint("security_id", "source"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    security_id: Mapped[int] = mapped_column(ForeignKey("securities.id"), index=True)
+    source: Mapped[str] = mapped_column(String)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    name: Mapped[str | None] = mapped_column(String)
+    leveraged: Mapped[bool | None] = mapped_column(Boolean)
+    inverse: Mapped[bool | None] = mapped_column(Boolean)
+    first_seen_at: Mapped[str] = mapped_column(String)
+    last_seen_at: Mapped[str] = mapped_column(String)
+
+
+class DailyPrice(Base):
+    __tablename__ = "daily_prices"
+    __table_args__ = (UniqueConstraint("security_id", "date", "provider"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    security_id: Mapped[int] = mapped_column(ForeignKey("securities.id"), index=True)
+    date: Mapped[date] = mapped_column(Date)
+    provider: Mapped[str] = mapped_column(String)
+    open: Mapped[float] = mapped_column(Float)
+    high: Mapped[float] = mapped_column(Float)
+    low: Mapped[float] = mapped_column(Float)
+    close: Mapped[float] = mapped_column(Float)
+    volume: Mapped[int] = mapped_column(BigInteger)
+    adjusted_close: Mapped[float | None] = mapped_column(Float)
+    dividends: Mapped[float] = mapped_column(Float, default=0.0)
+    splits: Mapped[float] = mapped_column(Float, default=0.0)
+    fetched_at: Mapped[str] = mapped_column(String)
+
+
+class PriceRevision(Base):
+    __tablename__ = "price_revisions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    security_id: Mapped[int] = mapped_column(ForeignKey("securities.id"), index=True)
+    date: Mapped[date] = mapped_column(Date)
+    provider: Mapped[str] = mapped_column(String)
+    previous_values: Mapped[dict[str, Any]] = mapped_column(JSON)
+    revised_at: Mapped[str] = mapped_column(String)
+
+
+class RefreshLog(Base):
+    __tablename__ = "refresh_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    security_id: Mapped[int] = mapped_column(ForeignKey("securities.id"), index=True)
+    provider: Mapped[str] = mapped_column(String)
+    state: Mapped[str] = mapped_column(String)
+    requested_start: Mapped[date | None] = mapped_column(Date)
+    requested_end: Mapped[date | None] = mapped_column(Date)
+    fetched_at: Mapped[str] = mapped_column(String)
+    error: Mapped[str | None] = mapped_column(String)
+    inserted_rows: Mapped[int] = mapped_column(default=0)
+    updated_rows: Mapped[int] = mapped_column(default=0)
+    earliest_revised_date: Mapped[date | None] = mapped_column(Date)
+
+
+class UniverseMembershipEvent(Base):
+    __tablename__ = "universe_membership_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    security_id: Mapped[int] = mapped_column(ForeignKey("securities.id"), index=True)
+    source: Mapped[str] = mapped_column(String)
+    active: Mapped[bool] = mapped_column(Boolean)
+    observed_at: Mapped[str] = mapped_column(String)

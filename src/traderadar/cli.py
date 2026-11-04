@@ -12,12 +12,23 @@ import yaml
 
 from traderadar import __version__
 from traderadar.config import Settings, load_settings
-from traderadar.db.database import database_status, upgrade_database
-from traderadar.errors import ConfigurationError, TradeRadarError
+from traderadar.db.database import (
+    create_db_engine,
+    database_status,
+    session_scope,
+    upgrade_database,
+)
+from traderadar.errors import ConfigurationError, DatabaseError, TradeRadarError
 
 app = typer.Typer(no_args_is_help=True, help="TradeRadar market analysis foundation.")
 db_app = typer.Typer(no_args_is_help=True, help="Inspect and upgrade the local database.")
 app.add_typer(db_app, name="db")
+universe_app = typer.Typer(help="Maintain the broad stock and ETF universe.")
+data_app = typer.Typer(help="Synchronize cached daily market data.")
+cache_app = typer.Typer(help="Inspect market-data coverage and freshness.")
+app.add_typer(universe_app, name="universe")
+app.add_typer(data_app, name="data")
+app.add_typer(cache_app, name="cache")
 
 
 class OutputFormat(StrEnum):
@@ -55,7 +66,7 @@ def main(
 
 def _emit(options: Options, payload: dict[str, Any]) -> None:
     if options.output_format == OutputFormat.JSON:
-        typer.echo(json.dumps(payload))
+        typer.echo(json.dumps(payload, default=str))
     else:
         for key, value in payload.items():
             typer.echo(f"{key}: {value}")
@@ -134,3 +145,86 @@ def upgrade(ctx: typer.Context) -> None:
         _emit(options, {"status": "upgraded", **database_status(settings.database_path)})
     except TradeRadarError as exc:
         _fail(options, exc)
+
+
+def _market_service(settings: Settings) -> tuple[Any, Any]:
+    """Build live adapters only for explicit market commands."""
+    from traderadar.ingestion import IngestionService
+    from traderadar.market.calendar import NYSECalendar
+    from traderadar.providers.nasdaq import NasdaqTraderProvider
+    from traderadar.providers.yahoo import YFinanceProvider
+
+    if not database_status(settings.database_path)["up_to_date"]:
+        raise DatabaseError(
+            "Database requires initialization or upgrade; run traderadar db upgrade"
+        )
+    engine = create_db_engine(settings.database_path, settings.busy_timeout_ms)
+    service = IngestionService(
+        lambda: session_scope(engine),
+        NasdaqTraderProvider(),
+        YFinanceProvider(cache_dir=settings.data_dir / "yfinance-cache"),
+        NYSECalendar(),
+        bootstrap_years=settings.bootstrap_years,
+        batch_size=settings.batch_size,
+        overlap_days=settings.overlap_days,
+        retry_attempts=settings.retry_attempts,
+        retry_backoff_seconds=settings.retry_backoff_seconds,
+        reconciliation_days=settings.reconciliation_days,
+        refresh_ttl_seconds=settings.refresh_ttl_seconds,
+        min_price=settings.min_price,
+        min_average_volume=settings.min_average_volume,
+        min_history_sessions=settings.min_history_sessions,
+        exclude_leveraged_inverse_etfs=settings.exclude_leveraged_inverse_etfs,
+    )
+    return service, engine
+
+
+def _market_command(
+    ctx: typer.Context,
+    operation: str,
+    symbols: list[str] | None = None,
+    reconcile: bool = False,
+) -> None:
+    options: Options = ctx.obj
+    engine = None
+    try:
+        service, engine = _market_service(_settings(options))
+        if operation == "universe":
+            result = service.update_universe()
+        elif operation == "sync":
+            result = service.sync(symbols=symbols, reconcile=reconcile)
+        else:
+            result = service.cache_status(symbols=symbols)
+        _emit(options, result)
+        if result.get("failed", 0):
+            raise typer.Exit(code=1)
+    except (TradeRadarError, ValueError, OSError) as exc:
+        _fail(options, exc)
+    finally:
+        if engine is not None:
+            engine.dispose()
+
+
+@universe_app.command("update")
+def universe_update(ctx: typer.Context) -> None:
+    """Fetch validated public listing snapshots without pruning by price or volume."""
+    _market_command(ctx, "universe")
+
+
+@data_app.command("sync")
+def data_sync(
+    ctx: typer.Context,
+    symbol: list[str] | None = typer.Option(None, "--symbol", help="Repeat to select symbols."),
+    reconcile: bool = typer.Option(False, "--reconcile", help="Recheck full bootstrap history."),
+) -> None:
+    """Download completed daily bars with incremental caching and per-symbol recovery."""
+    _market_command(ctx, "sync", symbol, reconcile)
+
+
+@cache_app.command("status")
+def cache_status(
+    ctx: typer.Context,
+    symbol: list[str] | None = typer.Option(None, "--symbol"),
+) -> None:
+    """Report coverage and freshness from cached data without provider downloads."""
+    _market_command(ctx, "cache", symbol)

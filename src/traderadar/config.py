@@ -19,6 +19,17 @@ class Settings(BaseModel):
     database_path: Path
     timezone: str = "America/New_York"
     busy_timeout_ms: int = Field(default=5000, ge=1, le=120000)
+    bootstrap_years: int = Field(default=2, ge=2, le=20)
+    batch_size: int = Field(default=50, ge=1, le=200)
+    overlap_days: int = Field(default=10, ge=1, le=60)
+    retry_attempts: int = Field(default=3, ge=1, le=5)
+    retry_backoff_seconds: float = Field(default=1.0, ge=0, le=60)
+    reconciliation_days: int = Field(default=30, ge=1, le=365)
+    refresh_ttl_seconds: int = Field(default=3600, ge=0, le=86400)
+    min_price: float = Field(default=10, ge=0, allow_inf_nan=False)
+    min_average_volume: int = Field(default=1_000_000, ge=0)
+    min_history_sessions: int = Field(default=30, ge=30, le=1000)
+    exclude_leveraged_inverse_etfs: bool = True
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:
@@ -60,7 +71,23 @@ def load_settings(
             raise ConfigurationError(str(exc)) from exc
         values.update(configured)
     env = os.environ if environ is None else environ
-    for key in ("data_dir", "database_path", "timezone", "busy_timeout_ms"):
+    for key in (
+        "data_dir",
+        "database_path",
+        "timezone",
+        "busy_timeout_ms",
+        "bootstrap_years",
+        "batch_size",
+        "overlap_days",
+        "retry_attempts",
+        "retry_backoff_seconds",
+        "reconciliation_days",
+        "refresh_ttl_seconds",
+        "min_price",
+        "min_average_volume",
+        "min_history_sessions",
+        "exclude_leveraged_inverse_etfs",
+    ):
         if (value := env.get(f"TRADERADAR_{key.upper()}")) is not None:
             values[key] = value
     if data_dir is not None:

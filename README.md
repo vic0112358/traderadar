@@ -1,8 +1,9 @@
 # TradeRadar
 
-TradeRadar is an offline-first market-analysis package. Milestone 1 supplies typed
-configuration, a working CLI, and migrated SQLite storage for security identities.
-Market-data ingestion, screening, options, and monitoring are future milestones.
+TradeRadar is an offline-first market-analysis package. Milestones 1 and 2 supply
+typed configuration, a working CLI, migrated security identities, public listings,
+and incremental daily market-data caching. Screening, options, and monitoring
+are future milestones.
 The project provides analysis only and does not place broker orders.
 
 Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
@@ -50,3 +51,18 @@ uv build
 Tests run offline. CI also installs the built wheel into an isolated environment
 and runs help, initialization, database status, and migration upgrades from a
 fresh temporary directory.
+
+Milestone 2 adds public listing updates and incremental daily market-data caching:
+
+```bash
+uv run traderadar db upgrade
+uv run traderadar universe update
+uv run traderadar data sync
+uv run traderadar data sync --symbol AAPL --symbol SPY
+uv run traderadar --format json cache status
+```
+
+See [ingestion and cache behavior](docs/ingestion.md). The first broad sync can
+require substantial time and provider requests. Repeated runs use cached state,
+and failures remain visible rather than replacing history with missing values.
+Robinhood option observations and scheduling remain deferred.

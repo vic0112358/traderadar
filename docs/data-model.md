@@ -35,3 +35,21 @@ and hold-to-expiry assessments remain separate, with benchmark observations
 continuing after a policy exit; actual executions never overwrite paper trades.
 See the [full plan](../plans/traderadar_architecture_plan.md) and
 [foundation decision](decisions/0001-foundation-boundaries.md).
+
+## Milestone 2 market cache
+
+Migration `0002_market_data` preserves existing security IDs and adds:
+
+- `provider_identifiers`: stable external identities when genuinely available.
+- `symbol_assignments`: dated symbol/exchange observations and identity confidence.
+- `universe_membership`: current source membership and ETF classification metadata.
+- `universe_membership_events`: membership activation/deactivation history.
+- `daily_prices`: security/session/provider keys, raw OHLCV, adjusted close,
+  dividends, splits and observation timestamp.
+- `price_revisions`: prior price values retained when canonical bars change.
+- `refresh_log`: requested ranges, successes/failures, row counts and earliest
+  revised dates.
+
+Nasdaq directory tickers are not stable provider IDs. Public snapshots do not
+reconstruct a historical universe before collection begins. Revisions describe
+when TradeRadar learned corrected values; they do not imply historical knowledge.

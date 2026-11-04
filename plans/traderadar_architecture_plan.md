@@ -498,6 +498,8 @@ Document longitudinal assessment boundaries and timestamp/version conventions; d
 
 Implement listings, yfinance adapter, batches, retries, idempotent OHLCV upserts, freshness and partial failures. **Acceptance:** repeat syncs avoid unnecessary full downloads and recover safely.
 
+Implementation decisions: ingest the broad stock/ETF universe; apply configurable price/volume/ETF preferences only to cached screening eligibility. Use Nasdaq Trader directory snapshots with explicit unverified identity when no stable external identifier is available. Default history is two years, incremental overlap ten calendar days, reconciliation every thirty days, batches of fifty and three attempts with bounded exponential backoff. Use XNYS completed-session dates, preserve raw OHLCV separately from provider adjusted close/actions, audit price revisions, and report partial/gapped histories as incomplete while retaining usable bars. Store membership transitions and refresh attempts persistently. See `docs/ingestion.md` for CLI and limitations.
+
 ### Milestone 3 — Shared technical engine
 
 EMA, slope, distance, RSI/StochRSI, ATR, volume, feature snapshots. **Acceptance:** outputs match trusted reference calculations, including incremental/revised-bar cases.

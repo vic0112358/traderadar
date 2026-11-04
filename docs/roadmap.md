@@ -25,3 +25,7 @@ See the [full plan](../plans/traderadar_architecture_plan.md) for acceptance
 criteria. AI-assisted tuning requires adequate completed outcomes and
 out-of-sample evidence; elapsed time alone does not authorize tuning. Scheduling
 and cron remain deferred.
+
+Milestone 2 implementation: see [ingestion](ingestion.md) for completed universe,
+cache and failure-recovery behavior. Milestone 3 is the next feature milestone;
+its indicator adjustment convention remains a separate design decision.

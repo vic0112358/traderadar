@@ -7,7 +7,7 @@ name = "traderadar"
 version = "0.1.0"
 description = "Offline-first market intelligence and options decision support"
 requires-python = ">=3.12"
-dependencies = ["typer>=0.12", "sqlalchemy>=2.0", "alembic>=1.13", "pydantic>=2.7", "pyyaml>=6.0"]
+dependencies = ["typer>=0.12", "sqlalchemy>=2.0", "alembic>=1.13", "pydantic>=2.7", "pyyaml>=6.0", "httpx>=0.27", "yfinance>=0.2.54", "exchange-calendars>=4.5"]
 
 [project.scripts]
 traderadar = "traderadar.cli:app"

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from traderadar.errors import DatabaseError
 
-HEAD_REVISION = "0001_securities"
+HEAD_REVISION = "0002_market_data"
 
 
 def create_db_engine(database_path: Path, busy_timeout_ms: int = 5000) -> Engine:
