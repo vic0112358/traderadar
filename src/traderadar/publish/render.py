@@ -9,7 +9,7 @@ from string import Template
 
 from traderadar.publish import ASSET_DIR
 from traderadar.publish.charts import DEFAULT_VISIBLE_GROUPS, SERIES_GROUPS, ChartSeries
-from traderadar.publish.model import DayModel, DayRow
+from traderadar.publish.model import DISCLAIMER, DayModel, DayRow
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 LIBRARY = "lightweight-charts.standalone.production.js"
@@ -34,6 +34,8 @@ def _row_html(row: DayRow) -> str:
     symbol = escape(row.symbol)
     if row.chart_path:
         symbol = f'<a href="{escape(row.chart_path, quote=True)}">{symbol}</a>'
+    else:
+        symbol = f"{symbol} <em>No chart data</em>"
     score = _fmt(row.score)
     if row.score_max is not None:
         score = f"{score} / {_fmt(row.score_max)}"
@@ -89,6 +91,7 @@ def _render_chart(model: DayModel, row: DayRow, series: ChartSeries, path: Path)
         disclaimer=escape(model.disclaimer),
         toggles=_toggles_html(),
         components=_components_html(row),
+        notice="" if series.dates else "<p><em>No chart data</em></p>",
         payload=_json_script(payload),
     )
     path.write_text(html, encoding="utf-8")
@@ -127,8 +130,6 @@ def render_day(
 
 def render_root(days: list[str], out_dir: Path) -> None:
     """Write the root index.html linking each day directory, newest first."""
-    from traderadar.publish.model import DISCLAIMER
-
     out_dir.mkdir(parents=True, exist_ok=True)
     items = "\n".join(
         f'<li><a href="{escape(d, quote=True)}/">{escape(d)}</a></li>'

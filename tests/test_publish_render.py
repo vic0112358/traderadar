@@ -49,12 +49,25 @@ def test_every_row_link_resolves(tmp_path: Path):
 
 
 def test_disclaimer_on_every_page(tmp_path: Path):
-    render_day(_model(), tmp_path, _charts())
-    render_root(["2026-11-02", "2026-11-03"], tmp_path)
-    pages = [tmp_path / "index.html", *(tmp_path / "charts").glob("*.html")]
-    assert len(pages) == 2
+    day_dir, root_dir = tmp_path / "day", tmp_path / "root"
+    render_day(_model(), day_dir, _charts())
+    render_root(["2026-11-02", "2026-11-03"], root_dir)
+    pages = [day_dir / "index.html", *(day_dir / "charts").glob("*.html"), root_dir / "index.html"]
+    assert len(pages) == 3
     for page in pages:
         assert DISCLAIMER in page.read_text()
+
+
+def test_row_without_chart_explained(tmp_path: Path):
+    render_day(_model([_row("MSFT", chart=None)]), tmp_path)
+    html = (tmp_path / "index.html").read_text()
+    assert "No chart data" in html
+    assert 'href="charts/' not in html
+
+
+def test_empty_series_chart_page_explained(tmp_path: Path):
+    render_day(_model([_row()]), tmp_path)
+    assert "No chart data" in (tmp_path / "charts" / "aapl.html").read_text()
 
 
 def test_root_lists_newest_first(tmp_path: Path):
