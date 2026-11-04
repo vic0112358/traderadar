@@ -39,21 +39,11 @@ def test_upgrade_is_idempotent_and_preserves_rows(tmp_path: Path) -> None:
         assert first == second
         assert second["revision"] == second["head"]
         assert second["up_to_date"] is True
-        assert {
-            "securities",
-            "alembic_version",
-            "daily_prices",
-            "price_revisions",
-            "provider_identifiers",
-            "symbol_assignments",
-            "universe_membership",
-            "universe_membership_events",
-            "refresh_log",
-            "eligibility_assessments",
-            "feature_snapshots",
-            "strategy_candidates",
-            "strategy_observations",
-        } == set(inspect(engine).get_table_names())
+        from traderadar.db.models import Base
+
+        assert set(Base.metadata.tables) | {"alembic_version"} == set(
+            inspect(engine).get_table_names()
+        )
         with session_scope(engine) as session:
             assert session.query(Security).one().symbol == "AAPL"
     finally:

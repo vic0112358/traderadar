@@ -10,6 +10,7 @@ from typing import Any
 
 import typer
 import yaml
+from sqlalchemy.exc import SQLAlchemyError
 
 from traderadar import __version__
 from traderadar.config import Settings, load_settings
@@ -154,8 +155,10 @@ def upgrade(ctx: typer.Context) -> None:
 
 def _market_service(settings: Settings) -> tuple[Any, Any]:
     """Build live adapters only for explicit market commands."""
+    from traderadar.data_quality.storage import ArtifactStore
     from traderadar.ingestion import IngestionService
     from traderadar.market.calendar import NYSECalendar
+    from traderadar.options.long_dated.wiring import build_gate
     from traderadar.providers.nasdaq import NasdaqTraderProvider
     from traderadar.providers.yahoo import YFinanceProvider
 
@@ -164,11 +167,16 @@ def _market_service(settings: Settings) -> tuple[Any, Any]:
             "Database requires initialization or upgrade; run traderadar db upgrade"
         )
     engine = create_db_engine(settings.database_path, settings.busy_timeout_ms)
+    provider = YFinanceProvider(
+        cache_dir=settings.data_dir / "yfinance-cache", calendar=NYSECalendar()
+    )
+    provider.artifacts = ArtifactStore(settings.data_dir / "diagnostics", project_root=Path.cwd())
     service = IngestionService(
         lambda: session_scope(engine),
         NasdaqTraderProvider(),
-        YFinanceProvider(cache_dir=settings.data_dir / "yfinance-cache"),
+        provider,
         NYSECalendar(),
+        option_gate=build_gate(settings, lambda: session_scope(engine)),
         bootstrap_years=settings.bootstrap_years,
         batch_size=settings.batch_size,
         overlap_days=settings.overlap_days,
@@ -192,11 +200,14 @@ def _market_command(
     symbols: list[str] | None = None,
     reconcile: bool = False,
     force_deep: bool = False,
+    generic: bool = False,
 ) -> None:
     options: Options = ctx.obj
     engine = None
     try:
         service, engine = _market_service(_settings(options))
+        if generic:
+            service.option_gate = None
         if operation == "universe":
             result = service.update_universe()
         elif operation == "sync":
@@ -226,13 +237,32 @@ def universe_update(ctx: typer.Context) -> None:
 def data_sync(
     ctx: typer.Context,
     symbol: list[str] | None = typer.Option(None, "--symbol", help="Repeat to select symbols."),
+    screens: Path | None = typer.Option(
+        None,
+        "--screens",
+        help="Select the latest-date tickers union from a Robinhood screens TSV.",
+    ),
     reconcile: bool = typer.Option(False, "--reconcile", help="Recheck full bootstrap history."),
     deep: bool = typer.Option(False, "--deep", help="Force deep history for selected symbols."),
+    generic: bool = typer.Option(
+        False,
+        "--generic",
+        help="Research/other-strategy history; bypass the long-call option gate.",
+    ),
 ) -> None:
     """Download completed daily bars with incremental caching and per-symbol recovery."""
+    if screens is not None and symbol:
+        _fail(ctx.obj, ConfigurationError("--screens cannot be combined with --symbol"))
+    if screens is not None:
+        from traderadar.universe.screens import latest_screen_tickers
+
+        try:
+            symbol = latest_screen_tickers(screens)
+        except (ValueError, OSError) as exc:
+            _fail(ctx.obj, exc)
     if deep and not symbol:
         _fail(ctx.obj, ConfigurationError("--deep requires at least one --symbol"))
-    _market_command(ctx, "sync", symbol, reconcile, deep)
+    _market_command(ctx, "sync", symbol, reconcile, deep, generic)
 
 
 @cache_app.command("status")
@@ -257,6 +287,7 @@ def _feature_command(
     timeframe: FeatureTimeframe,
     all_cached: bool = False,
     since: str | None = None,
+    option_gate: bool = False,
 ) -> None:
     options: Options = ctx.obj
     engine = None
@@ -276,10 +307,15 @@ def _feature_command(
         from traderadar.market.calendar import NYSECalendar
 
         engine = create_db_engine(settings.database_path, settings.busy_timeout_ms)
+        from traderadar.options.long_dated.wiring import build_gate
+
         service = FeatureService(
             lambda: session_scope(engine),
             NYSECalendar(),
             config=_technical_config(settings),
+            option_gate=build_gate(settings, lambda: session_scope(engine))
+            if option_gate
+            else None,
             eligibility_settings={
                 "min_price": settings.min_price,
                 "min_average_volume": settings.min_average_volume,
@@ -310,9 +346,14 @@ def features_compute(
     timeframe: FeatureTimeframe = typer.Option(FeatureTimeframe.DAILY, "--timeframe"),
     all_cached: bool = typer.Option(False, "--all-cached"),
     since: str | None = typer.Option(None, "--since", help="Materialize history from YYYY-MM-DD."),
+    option_gate: bool = typer.Option(
+        False,
+        "--option-gate",
+        help="Apply the long-dated listed-option gate to the selection.",
+    ),
 ) -> None:
     """Compute cached-bar indicators; default selection is active basic PASS securities."""
-    _feature_command(ctx, "compute", symbol, timeframe, all_cached, since)
+    _feature_command(ctx, "compute", symbol, timeframe, all_cached, since, option_gate)
 
 
 @features_app.command("status")
@@ -320,9 +361,14 @@ def features_status(
     ctx: typer.Context,
     symbol: list[str] | None = typer.Option(None, "--symbol"),
     timeframe: FeatureTimeframe = typer.Option(FeatureTimeframe.DAILY, "--timeframe"),
+    option_gate: bool = typer.Option(
+        False,
+        "--option-gate",
+        help="Apply the long-dated listed-option gate to the selection.",
+    ),
 ) -> None:
     """Read saved feature snapshots and report outdated inputs without provider calls."""
-    _feature_command(ctx, "status", symbol, timeframe)
+    _feature_command(ctx, "status", symbol, timeframe, option_gate=option_gate)
 
 
 class ScanProfile(StrEnum):
@@ -346,6 +392,10 @@ def _technical_config(settings: Settings) -> Any:
         episode_timeout_sessions=settings.context_episode_timeout_sessions,
         episode_retire_distance_pct=settings.context_episode_retire_distance_pct,
         reaction_sessions=settings.context_reaction_sessions,
+        smc_equal_tolerance_atr=settings.smc_equal_tolerance_atr,
+        timing_fresh_sessions=settings.timing_fresh_sessions,
+        timing_max_extension_atr=settings.timing_max_extension_atr,
+        breakout_buffer_pct=settings.long_call.breakout_buffer_pct,
     )
 
 
@@ -353,6 +403,16 @@ def _technical_config(settings: Settings) -> Any:
 def scan_long_call(
     ctx: typer.Context,
     symbol: list[str] | None = typer.Option(None, "--symbol"),
+    screens: Path | None = typer.Option(
+        None,
+        "--screens",
+        help="Use the latest-date tickers union from a Robinhood screens TSV as the universe.",
+    ),
+    option_gate: bool = typer.Option(
+        False,
+        "--option-gate",
+        help="Require long-dated listed-option evidence (open interest, expiry, strikes).",
+    ),
     profile: ScanProfile = typer.Option(ScanProfile.ALL, "--profile"),
     setup: list[str] | None = typer.Option(None, "--setup", help="Repeat exact setup IDs."),
     weekly_context: bool = typer.Option(False, "--weekly-context"),
@@ -365,7 +425,12 @@ def scan_long_call(
         from traderadar.market.calendar import NYSECalendar
         from traderadar.strategies.contracts import SetupType
         from traderadar.strategies.service import LongCallScanService
+        from traderadar.universe.screens import latest_screen_tickers
 
+        if screens is not None and symbol:
+            raise ConfigurationError("--screens cannot be combined with --symbol")
+        if screens is not None:
+            symbol = latest_screen_tickers(screens)
         if setup:
             try:
                 choices = [SetupType(value.upper()) for value in setup]
@@ -385,10 +450,15 @@ def scan_long_call(
                 "Database requires initialization or upgrade; run traderadar db upgrade"
             )
         engine = create_db_engine(settings.database_path, settings.busy_timeout_ms)
+        from traderadar.options.long_dated.wiring import build_gate
+
         service = LongCallScanService(
             lambda: session_scope(engine),
             NYSECalendar(),
             config=settings.long_call,
+            option_gate=build_gate(settings, lambda: session_scope(engine))
+            if option_gate
+            else None,
             feature_config=_technical_config(settings),
             eligibility_settings={
                 "min_price": settings.min_price,
@@ -401,9 +471,18 @@ def scan_long_call(
             symbol, weekly_context=weekly_context, limit=limit, profile=profile.value, setups=setup
         )
         payload = report.model_dump(mode="json")
+        from traderadar.quant_cli import capture_scan
+
+        manifest = capture_scan(settings, report)
+        payload["scan_id"] = manifest.scan_id
+        from traderadar.watches.cli import consume_scan
+
+        payload["watches"] = consume_scan(settings, report)
         if options.output_format == OutputFormat.JSON:
             _emit(options, payload)
         else:
+            typer.echo(f"Scan ID: {manifest.scan_id}")
+            typer.echo(f"Watches: {payload['watches']}")
             typer.echo(
                 f"Session: {report.expected_session} | Technical screening; news/options unassessed"
             )
@@ -423,7 +502,15 @@ def scan_long_call(
                     )
                     typer.echo(
                         f"{candidate.symbol} {candidate.setup.value} "
-                        f"{candidate.state.value} {points}"
+                        f"{candidate.state.value} {candidate.phase or 'UNKNOWN'} {points}"
+                    )
+                    from traderadar.strategies.scoring import ranking_score
+
+                    adjusted = ranking_score(score)
+                    typer.echo(
+                        f"  Ranking score: {adjusted:.1f}/100"
+                        if adjusted is not None
+                        else "  Ranking score: unavailable (incomplete evidence)"
                     )
                     typer.echo(f"  ID: {candidate.candidate_id}")
                     if candidate.target_period is not None:
@@ -454,8 +541,18 @@ def scan_long_call(
                 typer.echo(f"Error: {error}", err=True)
         if report.errors:
             raise typer.Exit(code=1)
-    except (TradeRadarError, ValueError, OSError) as exc:
+    except (TradeRadarError, ValueError, OSError, SQLAlchemyError) as exc:
         _fail(options, exc)
     finally:
         if engine is not None:
             engine.dispose()
+
+
+# Registration is pure: all storage/provider construction stays inside commands.
+from traderadar.quant_cli import register_quant_commands  # noqa: E402
+
+register_quant_commands(app, data_app)
+
+from traderadar.watches.cli import register_watch_commands  # noqa: E402
+
+register_watch_commands(app)

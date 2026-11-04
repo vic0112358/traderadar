@@ -20,7 +20,26 @@ def runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> CliRunner:
     return CliRunner()
 
 
-@pytest.mark.parametrize("arguments", [["--help"], ["--version"], ["db", "--help"]])
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["--help"],
+        ["--version"],
+        ["db", "--help"],
+        *[
+            [group, "--help"]
+            for group in (
+                "reports",
+                "research",
+                "outcomes",
+                "validation",
+                "options",
+                "paper",
+                "portfolio",
+            )
+        ],
+    ],
+)
 def test_information_commands_do_not_write(
     runner: CliRunner, tmp_path: Path, arguments: list[str]
 ) -> None:
