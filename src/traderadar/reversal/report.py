@@ -19,7 +19,7 @@ from traderadar.reversal.signals import SIGNAL_NAMES
 from traderadar.validation.metrics import Evidence, summarize
 from traderadar.validation.service import register, run
 
-HORIZON = 20
+HORIZON = 20  # default forward horizon
 MIN_SAMPLES = 200
 CAVEATS = [
     "Universe current eligible set, not historical listing; results may optimistic.",
@@ -55,6 +55,10 @@ def adopt_decision(*, top_mean: float, lower_95: float | None, non_overlapping_c
     )
 
 
+def _fwd(row: SignalRow, horizon: int) -> float | None:
+    return row.fwd_excess_20 if horizon == 20 else row.fwd_excess_10
+
+
 def _top_decile(scored: list[tuple[SignalRow, float]]) -> list[SignalRow]:
     if not scored:
         return []
@@ -69,15 +73,16 @@ def _mean(values: list[float]) -> float:
 
 def evaluate(rows: list[SignalRow], model: WeightModel) -> dict[str, Any]:
     """Score test rows only; the caller must pass test-period rows."""
-    usable = [r for r in rows if r.fwd_excess_20 is not None]
+    horizon = model.horizon
+    usable = [r for r in rows if _fwd(r, horizon) is not None]
     scored = [(r, s) for r in usable if (s := predict(model, r)) is not None]
     top = _top_decile(scored)
     sessions = sorted({r.session for r, _ in scored})
-    sample = non_overlapping(top, horizon=HORIZON, sessions=sessions)
-    excess = [float(r.fwd_excess_20) for r in top]  # type: ignore[arg-type]
+    sample = non_overlapping(top, horizon=horizon, sessions=sessions)
+    excess = [float(_fwd(r, horizon)) for r in top]  # type: ignore[arg-type]
     top_mean = _mean(excess)
     bootstrap = summarize(
-        [Evidence(r.security_id, r.session, float(r.fwd_excess_20)) for r in top],  # type: ignore[arg-type]
+        [Evidence(r.security_id, r.session, float(_fwd(r, horizon))) for r in top],  # type: ignore[arg-type]
         seed=0,
         replicates=1000,
         block_days=28,
@@ -90,8 +95,8 @@ def evaluate(rows: list[SignalRow], model: WeightModel) -> dict[str, Any]:
             if r.signals.get(name) is not None
         ]
         top_single = _top_decile(singles)
-        picked = [float(r.fwd_excess_20) for r in top_single]  # type: ignore[arg-type]
-        single_count = len(non_overlapping(top_single, horizon=HORIZON, sessions=sessions))
+        picked = [float(_fwd(r, horizon)) for r in top_single]  # type: ignore[arg-type]
+        single_count = len(non_overlapping(top_single, horizon=horizon, sessions=sessions))
         per_signal[name] = {
             "top_decile_mean_excess": _mean(picked),
             "hit_rate": sum(v > 0 for v in picked) / len(picked) if picked else 0.0,
@@ -120,9 +125,12 @@ def build_report(
     *,
     rows: list[SignalRow],
     trial_spec: dict[str, Any],
+    horizon: int = HORIZON,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Register the trial, fit on train rows, evaluate on test rows, then run."""
+    if horizon not in (10, 20):
+        raise ValueError("horizon must be 10 or 20")
     trial = register(session, trial_spec, now=now)  # raises on an invalid spec, before any scoring
     embargo = int(trial.payload_json["embargo_sessions"])
     holdout_start = date.fromisoformat(trial.payload_json["holdout_start"])
@@ -132,7 +140,7 @@ def build_report(
         raise ValueError("Registered holdout window does not contain the test period")
     train_rows = [r for r in rows if train.entry <= r.session <= train.end]
     test_rows = [r for r in rows if test.entry <= r.session <= test.end]
-    model = ridge_fit(train_rows, horizon=HORIZON)
+    model = ridge_fit(train_rows, horizon=horizon)
     report = evaluate(test_rows, model)
     validation = run(session, trial.trial_id, now=now)
     report.update(

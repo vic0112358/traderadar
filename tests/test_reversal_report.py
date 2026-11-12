@@ -217,3 +217,30 @@ def test_test_rows_never_reach_the_fit(monkeypatch):
         other = build_report(session, rows=changed, trial_spec=spec, now=NOW)
     assert base["model"]["weights"] == other["model"]["weights"]
     assert base["model"]["intercept"] == other["model"]["intercept"]
+
+
+def _history_split_horizons():
+    rows = []
+    for s in range(6):
+        for d in range(200):
+            day = START + timedelta(days=d)
+            sig = {name: 0.5 for name in SIGNAL_NAMES}
+            sig["rsi_reversal"] = ((s * 7 + d * 3) % 10) / 10
+            rows.append(SignalRow(s, f"S{s}", day, sig, 0.10, -0.10))
+    return rows
+
+
+@pytest.mark.parametrize("horizon, expected", [(10, 0.10), (20, -0.10)])
+def test_build_report_uses_own_forward_field(horizon, expected):
+    rows = _history_split_horizons()
+    _, test = split_dates([r.session for r in rows])
+    spec = _spec(holdout_start=test.entry.isoformat(), holdout_end=test.end.isoformat())
+    with _session() as session:
+        out = build_report(session, rows=rows, trial_spec=spec, horizon=horizon, now=NOW)
+    assert out["model"]["horizon"] == horizon
+    assert out["top_decile_mean_excess"] == pytest.approx(expected)
+
+
+def test_build_report_rejects_other_horizon():
+    with _session() as session, pytest.raises(ValueError):
+        build_report(session, rows=_history(), trial_spec=_spec(), horizon=15, now=NOW)

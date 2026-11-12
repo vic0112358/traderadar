@@ -73,21 +73,19 @@ def report(
     from traderadar.cli import _emit, _fail
     from traderadar.reversal.dataset import build_dataset
     from traderadar.reversal.fit import split_dates
-    from traderadar.reversal.report import HORIZON, build_report
+    from traderadar.reversal.report import build_report
 
     engine = None
     try:
         if horizon not in (10, 20):
             raise ConfigurationError("--horizon must be 10 or 20")
-        if horizon != HORIZON:
-            raise ConfigurationError(f"The registered report supports --horizon {HORIZON} only")
         settings, first, last, engine = _open_engine(ctx, start, end)
         with session_scope(engine) as session:
             rows = build_dataset(session, start=first, end=last)
             train, test = split_dates([r.session for r in rows])
             policy = json.dumps(settings.long_call.model_dump(mode="json"), sort_keys=True)
             spec = {
-                "hypothesis": "reversal score ridge fit, top-decile 20-session excess return",
+                "hypothesis": f"reversal ridge fit, top-decile {horizon}-session excess return",
                 "dataset_manifest": {"coverage": "reconstructed_current_universe"},
                 "policy_hash": hashlib.sha256(policy.encode()).hexdigest(),
                 "strategy_versions": ["LONG_CALL_TIMING_V4"],
@@ -103,7 +101,7 @@ def report(
                 "holdout_end": test.end.isoformat(),
                 "outcome_ids": [],
             }
-            payload = build_report(session, rows=rows, trial_spec=spec)
+            payload = build_report(session, rows=rows, trial_spec=spec, horizon=horizon)
         if ctx.obj.output_format.value == "json":
             _emit(ctx.obj, payload)
         else:
