@@ -21,6 +21,9 @@ from traderadar.validation.service import register, run
 
 HORIZON = 20
 MIN_SAMPLES = 200
+CAVEATS = [
+    "Universe current eligible set, not historical listing; results may optimistic.",
+]
 
 
 def non_overlapping(
@@ -86,11 +89,15 @@ def evaluate(rows: list[SignalRow], model: WeightModel) -> dict[str, Any]:
             for r, _ in scored
             if r.signals.get(name) is not None
         ]
-        picked = [float(r.fwd_excess_20) for r in _top_decile(singles)]  # type: ignore[arg-type]
+        top_single = _top_decile(singles)
+        picked = [float(r.fwd_excess_20) for r in top_single]  # type: ignore[arg-type]
+        single_count = len(non_overlapping(top_single, horizon=HORIZON, sessions=sessions))
         per_signal[name] = {
             "top_decile_mean_excess": _mean(picked),
             "hit_rate": sum(v > 0 for v in picked) / len(picked) if picked else 0.0,
             "count": len(picked),
+            "non_overlapping_count": single_count,
+            "inconclusive": single_count < MIN_SAMPLES,
         }
     return {
         "top_decile_mean_excess": top_mean,
@@ -104,6 +111,7 @@ def evaluate(rows: list[SignalRow], model: WeightModel) -> dict[str, Any]:
         ),
         "per_signal": per_signal,
         "test_rows": len(scored),
+        "caveats": list(CAVEATS),
     }
 
 

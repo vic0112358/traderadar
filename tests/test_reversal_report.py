@@ -1,3 +1,4 @@
+import time
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -59,7 +60,53 @@ def test_adopt_requires_all_three_conditions():
     assert not adopt_decision(top_mean=0.02, lower_95=-0.001, non_overlapping_count=500)
     assert not adopt_decision(top_mean=0.02, lower_95=0.01, non_overlapping_count=199)
     assert not adopt_decision(top_mean=0.02, lower_95=None, non_overlapping_count=500)
+    assert not adopt_decision(top_mean=0.0, lower_95=0.01, non_overlapping_count=500)
+    assert not adopt_decision(top_mean=0.02, lower_95=0.0, non_overlapping_count=500)
     assert adopt_decision(top_mean=0.02, lower_95=0.01, non_overlapping_count=200)
+
+
+def _real_panel(negative_clusters):
+    rows = []
+    for s in range(10):
+        for d in range(60):
+            high = d % 10 == 0
+            bad = negative_clusters and s % 2 == 0 and d < 28
+            value = (-0.10 if bad else 0.05) if high else -0.01
+            rows.append(_row(s, START + timedelta(days=d), 1.0 if high else 0.0, value))
+    return rows
+
+
+def test_real_bootstrap_lower_bound_gate(monkeypatch):
+    monkeypatch.setattr(rep, "MIN_SAMPLES", 20)  # fixture is small; bootstrap settings untouched
+    start = time.perf_counter()
+    good = evaluate(_real_panel(False), _model())
+    mixed = evaluate(_real_panel(True), _model())
+    print(f"real bootstrap seconds: {time.perf_counter() - start:.2f}")
+    assert good["bootstrap"]["replicates"] == 1000 and good["bootstrap"]["seed"] == 0
+    assert good["bootstrap"]["block_days"] == 28
+    assert good["non_overlapping_count"] >= 20
+    assert good["bootstrap"]["lower_95"] > 0 and good["adopt"] is True
+    assert mixed["top_decile_mean_excess"] > 0
+    assert mixed["bootstrap"]["lower_95"] <= 0 and mixed["adopt"] is False
+
+
+def test_per_signal_counts_and_inconclusive(monkeypatch):
+    monkeypatch.setattr(rep, "summarize", lambda rows, **kw: {"lower_95": 0.01})
+    big = evaluate(_panel(200, 40, 0.03, -0.01), _model())["per_signal"]
+    small = evaluate(_panel(50, 40, 0.03, -0.01), _model())["per_signal"]
+    assert big["rsi_reversal"]["non_overlapping_count"] == 400
+    assert big["rsi_reversal"]["inconclusive"] is False
+    assert small["rsi_reversal"]["non_overlapping_count"] == 100
+    assert small["rsi_reversal"]["inconclusive"] is True
+    assert all(v["inconclusive"] for v in small.values())
+
+
+def test_caveats_present(monkeypatch):
+    monkeypatch.setattr(rep, "summarize", lambda rows, **kw: {"lower_95": 0.01})
+    caveats = evaluate(_panel(50, 40, 0.03, -0.01), _model())["caveats"]
+    assert (
+        "Universe current eligible set, not historical listing; results may optimistic." in caveats
+    )
 
 
 def test_evaluate_gates_end_to_end(monkeypatch):
@@ -125,7 +172,12 @@ def test_report_registers_before_reading_holdout(monkeypatch):
     def boom(*a, **k):
         raise AssertionError("run called before registration succeeded")
 
+    def fit_boom(*a, **k):
+        raise AssertionError("fit called before registration succeeded")
+
     monkeypatch.setattr(rep, "run", boom)
+    monkeypatch.setattr(rep, "ridge_fit", fit_boom)
+    monkeypatch.setattr(rep, "predict", fit_boom)
     spec = _spec()
     del spec["holdout_start"]
     with _session() as session, pytest.raises(ValueError):
