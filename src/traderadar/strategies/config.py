@@ -38,6 +38,7 @@ class ScoreWeights(BaseModel):
 class LongCallConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     strategy_version: str = "LONG_CALL_TIMING_V3"
+    reversal_adopted: bool = False
     enabled_setups: list[SetupType] = Field(default_factory=lambda: list(SetupType))
     ema20_preferred_distance: float = Field(default=3, gt=0, allow_inf_nan=False)
     ema20_outer_distance: float = Field(default=6, gt=0, allow_inf_nan=False)
