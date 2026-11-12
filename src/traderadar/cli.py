@@ -609,3 +609,7 @@ register_quant_commands(app, data_app)
 from traderadar.watches.cli import register_watch_commands  # noqa: E402
 
 register_watch_commands(app)
+
+from traderadar.reversal.cli import reversal_app  # noqa: E402
+
+app.add_typer(reversal_app, name="reversal")
