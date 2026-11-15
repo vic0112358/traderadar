@@ -118,7 +118,18 @@ def test_scan_watch_storage_failure_is_operational_error(
     assert "failure" in json.loads(result.stdout)["error"]
 
 
-@pytest.mark.parametrize("drift", [None, "daily_config", "weekly_version", "missing"])
+@pytest.mark.parametrize(
+    "drift",
+    [
+        None,
+        "daily_config",
+        "weekly_version",
+        "missing",
+        "migrated_links",
+        "migrated_weekly_version",
+        "no_weekly",
+    ],
+)
 def test_update_expires_first_and_rescans_original_contract(
     monkeypatch: pytest.MonkeyPatch,
     drift: str | None,
@@ -148,6 +159,12 @@ def test_update_expires_first_and_rescans_original_contract(
         snapshots["weekly_snapshot"]["calculation_version"] = "old"
     elif drift == "missing":
         snapshots.pop("daily_snapshot")
+    elif drift == "migrated_weekly_version":
+        snapshots["weekly_snapshot"]["calculation_version"] = "old"
+    elif drift == "no_weekly":
+        snapshots["weekly_snapshot"] = None
+    # Migration 0011 clears the link columns; the payload alone decides weekly presence.
+    link = None if drift and drift.startswith("migrated") else 12
     original = LongCallConfig(min_relative_volume=2.3)
     candidate = SimpleNamespace(
         security_id=8,
@@ -158,7 +175,7 @@ def test_update_expires_first_and_rescans_original_contract(
     )
     source = SimpleNamespace(
         payload={"strategy_config": original.model_dump(mode="json"), **snapshots},
-        weekly_feature_id=12,
+        weekly_feature_id=link,
     )
     events: list[str] = []
 
@@ -198,7 +215,7 @@ def test_update_expires_first_and_rescans_original_contract(
             assert kwargs == {
                 "profile": "CORE",
                 "setups": ["CORE_EMA20_PULLBACK"],
-                "weekly_context": True,
+                "weekly_context": drift != "no_weekly",
             }
             return SimpleNamespace(assessments=[], errors=[])
 
@@ -220,7 +237,7 @@ def test_update_expires_first_and_rescans_original_contract(
         exclude_leveraged_inverse_etfs=True,
     )
     result = cli.update_watches(settings)
-    if drift:
+    if drift and drift not in ("migrated_links", "no_weekly"):
         assert events == ["expire"]
         assert "feature contract" in result["warnings"][0]["warning"]
         assert result["updates"] == []

@@ -54,7 +54,7 @@ def update_watches(settings: Settings) -> dict[str, Any]:
                         raise ValueError("Original strategy version/configuration is unsupported")
                     for frame, key in (("1d", "daily_snapshot"), ("1w", "weekly_snapshot")):
                         snapshot = source.payload.get(key)
-                        if frame == "1w" and source.weekly_feature_id is None:
+                        if frame == "1w" and source.payload.get("weekly_snapshot") is None:
                             continue
                         expected = feature_config.model_copy(update={"timeframe": frame})
                         if not isinstance(snapshot, dict) or any(
@@ -78,7 +78,7 @@ def update_watches(settings: Settings) -> dict[str, Any]:
                         candidate.profile,
                         candidate.setup,
                         config,
-                        source.weekly_feature_id is not None,
+                        source.payload.get("weekly_snapshot") is not None,
                         candidate.candidate_id,
                     )
                 )
