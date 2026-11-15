@@ -323,3 +323,37 @@ class MarketDataQualityEvent(Base):
     diagnostics_json: Mapped[dict[str, Any]] = mapped_column(JSON)
     observed_at: Mapped[str] = mapped_column(String)
     event_fingerprint: Mapped[str] = mapped_column(String)
+
+
+class ReversalSignalRow(Base):
+    """Materialised reversal signals and forward excess returns, one row per session."""
+
+    __tablename__ = "reversal_signal_rows"
+    __table_args__ = (
+        Index(
+            "ux_reversal_signal_rows_key",
+            "security_id",
+            "provider",
+            "session_date",
+            unique=True,
+        ),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    security_id: Mapped[int] = mapped_column(ForeignKey("securities.id"))
+    provider: Mapped[str] = mapped_column(String)
+    session_date: Mapped[date] = mapped_column(Date)
+    rsi_reversal: Mapped[float | None] = mapped_column(Float)
+    stochrsi_cross: Mapped[float | None] = mapped_column(Float)
+    volume_dryup: Mapped[float | None] = mapped_column(Float)
+    ema50_hold: Mapped[float | None] = mapped_column(Float)
+    pml_hold: Mapped[float | None] = mapped_column(Float)
+    resistance_pressure: Mapped[float | None] = mapped_column(Float)
+    macd_contraction: Mapped[float | None] = mapped_column(Float)
+    selling_exhaustion: Mapped[float | None] = mapped_column(Float)
+    higher_low: Mapped[float | None] = mapped_column(Float)
+    volatility_contraction: Mapped[float | None] = mapped_column(Float)
+    relative_strength: Mapped[float | None] = mapped_column(Float)
+    bollinger_reclaim: Mapped[float | None] = mapped_column(Float)
+    fwd_excess_10: Mapped[float | None] = mapped_column(Float)
+    fwd_excess_20: Mapped[float | None] = mapped_column(Float)
+    computed_at: Mapped[str] = mapped_column(String)

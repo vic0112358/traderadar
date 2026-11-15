@@ -15,9 +15,9 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from traderadar.db.models import DailyPrice, FeatureObservation, Security
+from traderadar.db.models import DailyPrice, FeatureObservation, ReversalSignalRow, Security
 from traderadar.features.repository import payload_of
-from traderadar.reversal.signals import SignalSeries, compute_signals
+from traderadar.reversal.signals import SIGNAL_NAMES, SignalSeries, compute_signals
 
 HORIZONS = (10, 20)
 RS_SESSIONS = 20
@@ -98,9 +98,42 @@ def _percentile_ranks(values: dict[int, float]) -> dict[int, float]:
     return ranks
 
 
+def _table_dataset(session: Session, *, start: date, end: date, provider: str) -> list[SignalRow]:
+    stmt = (
+        select(ReversalSignalRow, Security.symbol)
+        .join(Security, Security.id == ReversalSignalRow.security_id)
+        .where(
+            ReversalSignalRow.provider == provider,
+            ReversalSignalRow.session_date >= start,
+            ReversalSignalRow.session_date <= end,
+        )
+        .order_by(ReversalSignalRow.session_date, Security.symbol, ReversalSignalRow.security_id)
+    )
+    return [
+        SignalRow(
+            security_id=row.security_id,
+            symbol=symbol,
+            session=row.session_date,
+            signals={name: getattr(row, name) for name in SIGNAL_NAMES},
+            fwd_excess_10=row.fwd_excess_10,
+            fwd_excess_20=row.fwd_excess_20,
+        )
+        for row, symbol in session.execute(stmt)
+    ]
+
+
 def build_dataset(
-    session: Session, *, start: date, end: date, provider: str = "yfinance"
+    session: Session,
+    *,
+    start: date,
+    end: date,
+    provider: str = "yfinance",
+    source: str = "snapshots",
 ) -> list[SignalRow]:
+    if source == "table":
+        return _table_dataset(session, start=start, end=end, provider=provider)
+    if source != "snapshots":
+        raise ValueError(f"unknown dataset source: {source!r}")
     snapshots: dict[int, dict[date, dict[str, Any]]] = defaultdict(dict)
     rows = session.scalars(
         select(FeatureObservation)

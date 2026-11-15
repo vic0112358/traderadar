@@ -62,6 +62,28 @@ def dataset(
             engine.dispose()
 
 
+@reversal_app.command("build-table")
+def build_table_command(
+    ctx: typer.Context,
+    start: str = typer.Option(..., "--start", help="First session (YYYY-MM-DD)."),
+    end: str = typer.Option(..., "--end", help="Last session (YYYY-MM-DD)."),
+) -> None:
+    """Materialise signal rows for a date range into reversal_signal_rows."""
+    from traderadar.cli import _emit, _fail
+    from traderadar.reversal.table import build_table
+
+    engine = None
+    try:
+        _, first, last, engine = _open_engine(ctx, start, end)
+        written = build_table(lambda: session_scope(engine), start=first, end=last)
+        _emit(ctx.obj, {"rows": written, "start": first, "end": last})
+    except (TradeRadarError, ValueError, OSError, SQLAlchemyError) as exc:
+        _fail(ctx.obj, exc)
+    finally:
+        if engine is not None:
+            engine.dispose()
+
+
 @reversal_app.command("report")
 def report(
     ctx: typer.Context,

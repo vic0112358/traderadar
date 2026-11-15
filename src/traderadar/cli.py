@@ -374,7 +374,11 @@ def features_status(
     _feature_command(ctx, "status", symbol, timeframe, option_gate=option_gate)
 
 
-REPACK_REVISIONS = {"0010_compressed_payloads", "0011_drop_json_payloads"}
+REPACK_REVISIONS = {
+    "0010_compressed_payloads",
+    "0011_drop_json_payloads",
+    "0012_reversal_signal_rows",
+}
 
 
 @features_app.command("repack")
@@ -400,7 +404,7 @@ def features_repack(
         result: dict[str, Any] = dict(
             repack_payloads(lambda: session_scope(engine), batch=batch, dry_run=dry_run)
         )
-        if revision == "0011_drop_json_payloads":
+        if revision != "0010_compressed_payloads":
             result["note"] = "legacy payload column already dropped; nothing to repack"
         _emit(options, result)
     except (TradeRadarError, ValueError, OSError) as exc:
