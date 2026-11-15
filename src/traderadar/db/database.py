@@ -69,7 +69,7 @@ def upgrade_database(
             with engine.begin() as connection:
                 config.attributes["connection"] = connection
                 command.upgrade(config, revision)
-    except (SQLAlchemyError, OSError, CommandError) as exc:
+    except (SQLAlchemyError, OSError, CommandError, RuntimeError) as exc:
         raise DatabaseError(f"Database upgrade failed: {exc}") from exc
     finally:
         engine.dispose()
