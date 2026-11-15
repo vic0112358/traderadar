@@ -371,6 +371,35 @@ def features_status(
     _feature_command(ctx, "status", symbol, timeframe, option_gate=option_gate)
 
 
+@features_app.command("repack")
+def features_repack(
+    ctx: typer.Context,
+    batch: int = typer.Option(2000, "--batch", min=1, help="Rows committed per batch."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Report counts; write nothing."),
+) -> None:
+    """Compress legacy JSON snapshot payloads into payload_z; safe to re-run."""
+    options: Options = ctx.obj
+    engine = None
+    try:
+        settings = _settings(options)
+        if not database_status(settings.database_path)["up_to_date"]:
+            raise DatabaseError(
+                "Database requires initialization or upgrade; run traderadar db upgrade"
+            )
+        from traderadar.features.repack import repack_payloads
+
+        engine = create_db_engine(settings.database_path, settings.busy_timeout_ms)
+        _emit(
+            options,
+            repack_payloads(lambda: session_scope(engine), batch=batch, dry_run=dry_run),
+        )
+    except (TradeRadarError, ValueError, OSError) as exc:
+        _fail(options, exc)
+    finally:
+        if engine is not None:
+            engine.dispose()
+
+
 class ScanProfile(StrEnum):
     CORE = "core"
     TACTICAL = "tactical"
