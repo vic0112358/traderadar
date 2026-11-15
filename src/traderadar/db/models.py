@@ -14,6 +14,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
+    LargeBinary,
     String,
     UniqueConstraint,
 )
@@ -220,6 +221,7 @@ class FeatureObservation(Base):
     input_fingerprint: Mapped[str] = mapped_column(String)
     computed_at: Mapped[str] = mapped_column(String, index=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    payload_z: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
 
     @validates("computed_at")
     def validate_timestamp(self, _key: str, value: str) -> str:

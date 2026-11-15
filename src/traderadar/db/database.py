@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from traderadar.errors import DatabaseError
 
-HEAD_REVISION = "0009_watches"
+HEAD_REVISION = "0010_compressed_payloads"
 
 
 def create_db_engine(database_path: Path, busy_timeout_ms: int = 5000) -> Engine:
