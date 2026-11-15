@@ -23,8 +23,9 @@ def repack_payloads(
 
     Rows are selected by ``payload_z IS NULL``; ``payload`` is left unchanged.
     Each batch is committed on its own, so a re-run resumes from the rows that
-    still lack ``payload_z``. Rows whose legacy payload is JSON null have
-    nothing to encode and are counted as skipped.
+    still lack ``payload_z``. Every such row is encoded, including rows whose
+    legacy payload is JSON null (which round-trips to None); ``skipped`` is
+    kept for a stable return shape and is always 0.
     """
     if batch < 1:
         raise ValueError("batch must be at least 1")
@@ -36,7 +37,7 @@ def repack_payloads(
             )
         return {"encoded": 0, "skipped": 0, "remaining": int(remaining or 0)}
 
-    encoded = skipped = 0
+    encoded = 0
     last_id = 0
     while True:
         with session_factory() as session:
@@ -52,13 +53,10 @@ def repack_payloads(
                 break
             batch_encoded = 0
             for row in rows:
-                if row.payload is None:
-                    skipped += 1
-                    continue
                 row.payload_z = encode_payload(row.payload)
                 batch_encoded += 1
             last_id = rows[-1].id
         encoded += batch_encoded  # the session above committed on exit
         if after_batch is not None:
             after_batch(batch_encoded)
-    return {"encoded": encoded, "skipped": skipped, "remaining": skipped}
+    return {"encoded": encoded, "skipped": 0, "remaining": 0}

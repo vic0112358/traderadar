@@ -89,7 +89,7 @@ def test_repack_preserves_content(engine):
             assert payload_of(row) == before[row.id]
 
 
-def test_repack_skips_rows_with_json_null_payload(engine):
+def test_repack_encodes_rows_with_json_null_payload(engine):
     with session_scope(engine) as session:
         session.add(
             FeatureObservation(
@@ -105,7 +105,15 @@ def test_repack_skips_rows_with_json_null_payload(engine):
             )
         )
     result = repack_payloads(factory(engine), batch=3)
-    assert result["encoded"] == ROWS
+    assert result == {"encoded": ROWS + 1, "skipped": 0, "remaining": 0}
+    with session_scope(engine) as session:
+        row = session.scalar(
+            select(FeatureObservation).where(FeatureObservation.input_fingerprint == "nul")
+        )
+        assert row.payload_z is not None
+        assert payload_of(row) is None
+    assert missing(engine) == 0
+    assert repack_payloads(factory(engine), batch=3)["remaining"] == 0
 
 
 def test_cli_repack_dry_run(tmp_path, monkeypatch):
