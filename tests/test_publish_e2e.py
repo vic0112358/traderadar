@@ -8,6 +8,7 @@ from test_publish_model import candidate, manifest, report
 from traderadar.config import Settings
 from traderadar.db.database import create_db_engine, session_scope, upgrade_database
 from traderadar.db.models import FeatureObservation, Security, UniverseMembership
+from traderadar.features.payload_codec import encode_payload
 from traderadar.publish.charts import chart_filename
 from traderadar.publish.model import DISCLAIMER
 from traderadar.publish.service import _scan_provider, publish_scan
@@ -60,7 +61,7 @@ def _seed(database: Path) -> None:
                         config_fingerprint="cfg",
                         input_fingerprint=f"in-{day}",
                         computed_at=datetime(2026, 10, 15, 22).isoformat() + "-04:00",
-                        payload=_payload(day, ready),
+                        payload_z=encode_payload(_payload(day, ready)),
                     )
                 )
     engine.dispose()

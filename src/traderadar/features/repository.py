@@ -11,10 +11,8 @@ from traderadar.features.payload_codec import decode_payload, encode_payload
 
 
 def payload_of(row: FeatureObservation) -> dict[str, Any]:
-    """Decode the compressed payload when present, else the legacy JSON column."""
-    if row.payload_z is not None:
-        return decode_payload(row.payload_z)
-    return row.payload
+    """Decode the compressed payload column."""
+    return decode_payload(row.payload_z)
 
 
 def observations(
@@ -84,7 +82,6 @@ def save(
             config_fingerprint=config_fingerprint,
             input_fingerprint=input_fingerprint,
             computed_at=computed_at,
-            payload=None,
             payload_z=encode_payload(payload),
         )
     )

@@ -1,12 +1,11 @@
 from datetime import date
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import inspect
 
 from traderadar.db.database import create_db_engine, session_scope, upgrade_database
-from traderadar.db.models import FeatureObservation, Security
+from traderadar.db.models import Security
 from traderadar.features import repository as store
-from traderadar.features.payload_codec import encode_payload
 
 PAYLOAD = {"values": {"rsi": {"status": "READY", "value": 55.5}}, "note": "x"}
 
@@ -37,35 +36,6 @@ def save(session, payload=PAYLOAD, input_fingerprint="in1"):
     )
 
 
-def row_kwargs(day):
-    return dict(
-        security_id=1,
-        provider="yfinance",
-        timeframe="1d",
-        session_date=day,
-        version="v1",
-        config_fingerprint="cfg1",
-        input_fingerprint="in1",
-        computed_at="2026-11-01T01:30:00-04:00",
-    )
-
-
-def test_decode_reads_both_formats(engine):
-    with session_scope(engine) as session:
-        session.add(FeatureObservation(payload=PAYLOAD, **row_kwargs(date(2026, 10, 29))))
-        session.add(
-            FeatureObservation(
-                payload=None, payload_z=encode_payload(PAYLOAD), **row_kwargs(date(2026, 10, 30))
-            )
-        )
-    with session_scope(engine) as session:
-        old, new = session.scalars(
-            select(FeatureObservation).order_by(FeatureObservation.session_date)
-        )
-        assert old.payload_z is None and new.payload_z is not None
-        assert store.payload_of(old) == store.payload_of(new) == PAYLOAD
-
-
 def test_matching_unchanged_by_encoding(engine):
     with session_scope(engine) as session:
         assert save(session)
@@ -85,7 +55,5 @@ def test_saved_payload_round_trips(engine):
         assert row.payload_z is not None
         assert store.payload_of(row) == PAYLOAD
     with engine.connect() as conn:
-        assert conn.execute(text("select payload from feature_snapshots")).scalar() in (
-            None,
-            "null",
-        )
+        columns = {c["name"] for c in inspect(conn).get_columns("feature_snapshots")}
+    assert "payload" not in columns

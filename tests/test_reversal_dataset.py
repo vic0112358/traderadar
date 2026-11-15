@@ -4,6 +4,7 @@ import pytest
 
 from traderadar.db.database import create_db_engine, session_scope, upgrade_database
 from traderadar.db.models import DailyPrice, FeatureObservation, Security
+from traderadar.features.payload_codec import encode_payload
 from traderadar.reversal.dataset import build_dataset
 
 START = date(2025, 1, 6)
@@ -57,7 +58,7 @@ def add_security(session, symbol, closes, snapshot_count=None):
                 config_fingerprint="c",
                 input_fingerprint="i",
                 computed_at="2026-01-01T00:00:00+00:00",
-                payload={"values": {}},
+                payload_z=encode_payload({"values": {}}),
             )
         )
     session.flush()
