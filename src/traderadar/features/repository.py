@@ -7,6 +7,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from traderadar.db.models import FeatureObservation
+from traderadar.features.payload_codec import decode_payload, encode_payload
+
+
+def payload_of(row: FeatureObservation) -> dict[str, Any]:
+    """Decode the compressed payload when present, else the legacy JSON column."""
+    if row.payload_z is not None:
+        return decode_payload(row.payload_z)
+    return row.payload
 
 
 def observations(
@@ -76,7 +84,8 @@ def save(
             config_fingerprint=config_fingerprint,
             input_fingerprint=input_fingerprint,
             computed_at=computed_at,
-            payload=payload,
+            payload=None,
+            payload_z=encode_payload(payload),
         )
     )
     session.flush()

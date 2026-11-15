@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from traderadar.db.models import DailyPrice, FeatureObservation, Security
+from traderadar.features.repository import payload_of
 from traderadar.reversal.signals import SignalSeries, compute_signals
 
 HORIZONS = (10, 20)
@@ -114,7 +115,7 @@ def build_dataset(
         )
     )
     for row in rows:  # later computations of the same day replace earlier ones
-        snapshots[row.security_id][row.session_date] = (row.payload or {}).get("values") or {}
+        snapshots[row.security_id][row.session_date] = (payload_of(row) or {}).get("values") or {}
     if not snapshots:
         return []
 

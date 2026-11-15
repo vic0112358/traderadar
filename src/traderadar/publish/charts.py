@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from traderadar.db.models import FeatureObservation
+from traderadar.features.repository import payload_of
 
 ENTRY_TIMING_KEYS = (
     "ema20_entry_timing",
@@ -197,5 +198,5 @@ def load_chart_series(session: Session, security_id: int, provider: str, end: da
     )
     latest: dict[date, dict[str, Any]] = {}
     for row in rows:  # later computations of the same day replace earlier ones
-        latest[row.session_date] = row.payload
+        latest[row.session_date] = payload_of(row)
     return build_series(list(latest.items()))

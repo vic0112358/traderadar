@@ -169,8 +169,12 @@ class LongCallScanService:
                         security_id=sid,
                         symbol=symbol,
                         signal_session=expected,
-                        daily=FeatureSnapshot.model_validate(daily.payload) if daily else None,
-                        weekly=FeatureSnapshot.model_validate(weekly.payload) if weekly else None,
+                        daily=FeatureSnapshot.model_validate(features.payload_of(daily))
+                        if daily
+                        else None,
+                        weekly=FeatureSnapshot.model_validate(features.payload_of(weekly))
+                        if weekly
+                        else None,
                         daily_feature_id=daily.id if daily else None,
                         weekly_feature_id=weekly.id if weekly else None,
                         bars=bounded,
@@ -212,8 +216,8 @@ class LongCallScanService:
                         payload = {
                             "assessment": assessment.model_dump(mode="json"),
                             "inputs": evidence,
-                            "daily_snapshot": daily.payload if daily else None,
-                            "weekly_snapshot": weekly.payload if weekly else None,
+                            "daily_snapshot": features.payload_of(daily) if daily else None,
+                            "weekly_snapshot": features.payload_of(weekly) if weekly else None,
                             "strategy_config": self.config.model_dump(mode="json"),
                         }
                         row, added = store.save(

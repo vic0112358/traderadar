@@ -227,7 +227,7 @@ class FeatureService:
                                     "reused_rows": 1,
                                     "partial": any(
                                         value["status"] != "READY"
-                                        for value in saved.payload["values"].values()
+                                        for value in store.payload_of(saved)["values"].values()
                                     ),
                                     "latest_session": saved.session_date.isoformat(),
                                 }
@@ -394,7 +394,7 @@ class FeatureService:
                                 "actual_latest_session": inputs[-1].session_date.isoformat()
                                 if inputs
                                 else None,
-                                "snapshot": saved.payload if saved else None,
+                                "snapshot": store.payload_of(saved) if saved else None,
                             }
                         )
                     results.append(
