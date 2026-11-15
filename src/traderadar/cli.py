@@ -142,12 +142,15 @@ def status(ctx: typer.Context) -> None:
 
 
 @db_app.command("upgrade")
-def upgrade(ctx: typer.Context) -> None:
+def upgrade(
+    ctx: typer.Context,
+    revision: str = typer.Option("head", "--revision", help="Target revision (default: head)."),
+) -> None:
     """Apply packaged migrations to the configured database."""
     options: Options = ctx.obj
     try:
         settings = _settings(options)
-        upgrade_database(settings.database_path, settings.busy_timeout_ms)
+        upgrade_database(settings.database_path, settings.busy_timeout_ms, revision)
         _emit(options, {"status": "upgraded", **database_status(settings.database_path)})
     except TradeRadarError as exc:
         _fail(options, exc)
@@ -371,6 +374,9 @@ def features_status(
     _feature_command(ctx, "status", symbol, timeframe, option_gate=option_gate)
 
 
+REPACK_REVISIONS = {"0010_compressed_payloads", "0011_drop_json_payloads"}
+
+
 @features_app.command("repack")
 def features_repack(
     ctx: typer.Context,
@@ -382,17 +388,21 @@ def features_repack(
     engine = None
     try:
         settings = _settings(options)
-        if not database_status(settings.database_path)["up_to_date"]:
+        revision = database_status(settings.database_path)["revision"]
+        if revision not in REPACK_REVISIONS:
             raise DatabaseError(
-                "Database requires initialization or upgrade; run traderadar db upgrade"
+                "Database is older than revision 0010_compressed_payloads; "
+                "run traderadar db upgrade --revision 0010_compressed_payloads first"
             )
         from traderadar.features.repack import repack_payloads
 
         engine = create_db_engine(settings.database_path, settings.busy_timeout_ms)
-        _emit(
-            options,
-            repack_payloads(lambda: session_scope(engine), batch=batch, dry_run=dry_run),
+        result: dict[str, Any] = dict(
+            repack_payloads(lambda: session_scope(engine), batch=batch, dry_run=dry_run)
         )
+        if revision == "0011_drop_json_payloads":
+            result["note"] = "legacy payload column already dropped; nothing to repack"
+        _emit(options, result)
     except (TradeRadarError, ValueError, OSError) as exc:
         _fail(options, exc)
     finally:

@@ -48,7 +48,9 @@ def session_scope(engine: Engine) -> Iterator[Session]:
             raise
 
 
-def upgrade_database(database_path: Path, busy_timeout_ms: int = 5000) -> None:
+def upgrade_database(
+    database_path: Path, busy_timeout_ms: int = 5000, revision: str = "head"
+) -> None:
     # Register extension tables without circular imports from the core model module.
     for module in (
         "traderadar.outcomes.models",
@@ -66,7 +68,7 @@ def upgrade_database(database_path: Path, busy_timeout_ms: int = 5000) -> None:
             config.set_main_option("script_location", str(migrations))
             with engine.begin() as connection:
                 config.attributes["connection"] = connection
-                command.upgrade(config, "head")
+                command.upgrade(config, revision)
     except (SQLAlchemyError, OSError, CommandError) as exc:
         raise DatabaseError(f"Database upgrade failed: {exc}") from exc
     finally:

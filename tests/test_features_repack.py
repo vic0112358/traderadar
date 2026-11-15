@@ -138,3 +138,56 @@ def test_cli_repack_dry_run(tmp_path, monkeypatch):
         app, ["--database-path", str(db), "features", "repack", "--dry-run"]
     )
     assert result.exit_code == 0, result.output
+
+
+def _cli(db, *args):
+    from traderadar.cli import app
+
+    return CliRunner().invoke(app, ["--database-path", str(db), "features", "repack", *args])
+
+
+def test_cli_upgrade_to_0010_needs_no_repack_then_repacks(tmp_path, monkeypatch):
+    from traderadar.cli import app
+
+    monkeypatch.chdir(tmp_path)
+    db = tmp_path / "r.db"
+    result = CliRunner().invoke(
+        app, ["--database-path", str(db), "db", "upgrade", "--revision", "0009_watches"]
+    )
+    assert result.exit_code == 0, result.output
+    refused = _cli(db)
+    assert refused.exit_code != 0
+    assert "db upgrade --revision 0010_compressed_payloads" in refused.output
+    result = CliRunner().invoke(
+        app,
+        ["--database-path", str(db), "db", "upgrade", "--revision", "0010_compressed_payloads"],
+    )
+    assert result.exit_code == 0, result.output
+    engine = create_db_engine(db)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO securities (symbol, asset_type, listing_status, created_at,"
+                " updated_at) VALUES ('A', 'STOCK', 'ACTIVE', '2026-01-01T00:00:00+00:00',"
+                " '2026-01-01T00:00:00+00:00')"
+            )
+        )
+        conn.execute(INSERT, {"d": "2026-01-01", "fp": "a", "p": json.dumps({"x": 1})})
+    engine.dispose()
+    done = _cli(db)
+    assert done.exit_code == 0, done.output
+    assert "encoded: 1" in done.output
+    engine = create_db_engine(db)
+    try:
+        assert missing(engine) == 0
+    finally:
+        engine.dispose()
+
+
+def test_cli_repack_at_head_is_noop_with_note(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    db = tmp_path / "h.db"
+    upgrade_database(db)
+    result = _cli(db)
+    assert result.exit_code == 0, result.output
+    assert "already dropped" in result.output
