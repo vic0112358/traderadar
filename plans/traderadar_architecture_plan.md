@@ -11,7 +11,7 @@ TradeRadar is a standalone, reusable Python market-intelligence and options-scre
 
 The initial strategy modules are:
 
-1. **Long calls:** approximately 120–150 days to expiration (DTE), target delta 0.60–0.75; identify attractive pullback entries, with shock/recovery deferred until news intelligence is available. These are medium-dated calls, not traditional 1–2 year LEAPS.
+1. **Long calls:** farthest available viable expiration, preferably at least two calendar years, target delta 0.60–0.75; identify attractive pullback entries, with shock/recovery deferred until news intelligence is available. This long-dated preference supersedes the original medium-dated contract policy.
 2. **Put credit spreads (PCS):** approximately 7–35 DTE, short delta 0.15–0.25, with attention to support, implied volatility, liquidity and defined maximum risk.
 3. **Shock/reversal radar:** independently detect abnormal selloffs and monitor for recovery; never interpret a sharp drop as an automatic entry.
 
@@ -303,7 +303,7 @@ Implement using `Protocol` or an abstract base class and typed result models. St
 
 ### Long-call strategy
 
-- 120–150 DTE; delta preference 0.60–0.75.
+- Farthest available viable expiration, preferably at least two years; delta preference 0.60–0.75.
 - **Setup A:** rising EMA20 pullback in an established uptrend.
 - **Setup B:** deeper pullback toward rising EMA50 with stabilization.
 - **Setup C:** shock/recovery, deferred beyond Milestone 4 until retrieved news and LLM sentiment/materiality review are available; require independent stabilization/reversal confirmation.
@@ -415,7 +415,7 @@ STATUS: ENTRY CONDITIONS MET; option chain still requires review
 
 Store daily observations and reasons, not only current scores. One ticker may have simultaneous independent long-call and PCS opportunities. Track initial/current/best score, age, last material change and alerts. Suppress duplicate notifications after restart.
 
-Suggested alert: **“AVGO long-call conditions met after four days of monitoring. Setup score improved from 78 to 94. EMA50 held, momentum crossed bullish, structure confirmed. Review 120–150 DTE contracts.”** Avoid asserting an objectively “ideal” entry.
+Suggested alert: **“AVGO long-call conditions met after four days of monitoring. Setup score improved from 78 to 94. EMA50 held, momentum crossed bullish, structure confirmed. Review the farthest available viable long-dated contracts.”** Avoid asserting an objectively “ideal” entry.
 
 ## 14. Historical outcomes and research
 
@@ -441,7 +441,7 @@ At policy closure and option expiration, retain net P&L, return on initial debit
 
 Return transparent, strategy-specific assessment dimensions before introducing any composite final score. Version assessment formulas and retain raw measurements so new formulas can be compared without changing historical facts. Report policy-exit and hold-to-expiry results separately, and keep open, unpriced, incomplete and ambiguous records visible.
 
-After an initial 2–3 months, begin exploratory analysis; this is not an automatic optimization gate. Many 120–150 DTE calls will still be open. Any later AI-assisted recommendation tuning requires sufficient completed outcomes, treatment of open/censored positions, chronological out-of-sample validation, comparison against a frozen baseline, and controls for overlapping recommendations and multiple testing. Persist proposed model/configuration versions and evaluation evidence before adopting changes.
+After an initial 2–3 months, begin exploratory analysis; this is not an automatic optimization gate. Most two-year-or-longer calls will still be open; use completed shorter-horizon assessments and explicitly censored expiry outcomes. Any later AI-assisted recommendation tuning requires sufficient completed outcomes, treatment of open/censored positions, chronological out-of-sample validation, comparison against a frozen baseline, and controls for overlapping recommendations and multiple testing. Persist proposed model/configuration versions and evaluation evidence before adopting changes.
 
 ## 15. CLI contract
 
@@ -532,13 +532,17 @@ Consume current daily cached features, evaluating A/B independently. EMA proximi
 
 Produce a distinctly labeled technical-only score with component coverage and explicit missing news/SMC/fundamental/options evidence. Do not claim the complete 100-point setup score, reuse its illustrative score bands, award missing components, or imply actual call ENTRY READY. Finalize component curves and technical state transitions before coding. Persist stable candidate identities and immutable scan-time feature/evidence references, including candidates never traded.
 
-**Acceptance:** A/B candidates ranked from cached features without provider or LLM calls; no C outputs; deterministic, causal and restart-safe evidence; unavailable inputs and incomplete scores explained. Monitoring, actual 120–150 DTE/0.60–0.75 delta option selection, fundamentals, full SMC and news remain in their later milestones.
+**Acceptance:** A/B candidates ranked from cached features without provider or LLM calls; no C outputs; deterministic, causal and restart-safe evidence; unavailable inputs and incomplete scores explained. Monitoring, actual farthest-expiry/0.60–0.75 delta option selection, fundamentals, full SMC and news remain in their later milestones.
 
 ### Milestone 5 — Stateful opportunity monitoring
+
+Implementation specification: [Milestone 5 plan](milestone_5_implementation.md). Automatic qualifying scans create independent seven-calendar-day watches; alerts remain local. M5 uses TECHNICAL_CONFIRMED rather than actual option ENTRY_READY, which requires the later contract/event checks.
 
 Persistent watches, seven-day lifecycle, observations, transitions, alerts and CLI. **Acceptance:** restarts preserve state; entry/expiry/invalidation work without duplicate alerts.
 
 ### Milestone 6 — Options core and PCS
+
+Offline implementation and local file bridge are available; see [Milestone6 commands and limits](../docs/milestone-6.md). External Claude Desktop/Robinhood MCP response production remains user-managed. Core selection now prefers the farthest viable observed expiry, ideally at least two calendar years.
 
 Options adapter, contract liquidity, Greeks, vertical payoff and PCS ranking. **Acceptance:** long-call and PCS share features but have distinct scores; max-risk math is tested.
 
@@ -550,7 +554,9 @@ Resolve the deferred Claude Desktop / Robinhood MCP bridge design when implement
 
 Historical multiples, peers, FCF, PEG, DCF scenarios and ensemble with confidence/provenance. **Acceptance:** valuation report with method exclusions and clearly marked missing inputs.
 
-### Milestone 8 — SMC and catalyst intelligence
+### Milestone 8 — Extended SMC and catalyst intelligence
+
+Priority revision: causal EQL/EQH, BOS/CHoCH and sweep/reclaim move forward into the planned Milestone4 SMC/timing revision (`plans/milestone_4_smc_timing_revision.md`). Order-block/FVG expansion and news interpretation remain here. Existing implemented scores stay unchanged until that revision is validated.
 
 EQL/EQH, BOS/CHoCH, sweeps, public news collection, Ollama interpretation and cache. **Acceptance:** timing regression tests and repeatable catalyst outputs with provenance.
 
@@ -605,3 +611,30 @@ Later releases expand fair value, SMC, local catalyst interpretation, shock/reve
 ---
 
 **Suggested repository documentation:** put this full document at `docs/architecture.md`, extract milestones to `docs/roadmap.md`, and use Section 18 as the starting content for `AGENTS.md`. Keep decisions under `docs/decisions/` as the design evolves.
+
+Milestone4 follow-up: LONG_CALL_TIMING_V3 adds a recommendation-only52-week
+drawdown gate after previous filters (strictlybelow40%, completehistory required),
+StochRSI5/RSI2/MACD3 momentum and Bollinger5 inside pullbacklocation15.
+See milestone_4_implementation.md for exact rules; totaltechnical80/news20deferred.
+
+
+## Planned quant implementation program (October16,2026)
+
+The [quant research implementation program](quant_research_implementation_plan.md)
+provides seven detailed execution plans and a shared provenance/rollout contract.
+This cross-milestone extension preserves current behavior while planning:
+
+- M2 hardening: classified provider failures, raw observation evidence and explicit
+  point-in-time data limitations.
+- M5 foundation: underlying signal outcomes and chronological comparisons, brought
+  forward from the later research milestone; independent from real/paper option fills.
+- M3/M4 follow-up: shadow context for trade geometry, richer timing, market/sector
+  comparisons and causal SMC sequences. No automatic weight or gate changes.
+- M6: option quote/event provenance, executable-cost assumptions and scenario economics;
+  provider/Robinhood bridge selection remains a separate unresolved dependency.
+- M5/M6 shortlist layer and M9 learning: correlation-aware selection without altering
+  raw ranks, then predictive calibration only after adequate completed evidence.
+
+Existing milestones are not renumbered. Shock Recovery remains deferred until
+its news/intelligence prerequisites are available. All proposed commands, tables
+and modules in the linked plans are unimplemented unless separately verified.

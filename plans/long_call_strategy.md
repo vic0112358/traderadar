@@ -1,7 +1,7 @@
 # TradeRadar — Detailed Long Call Selection Criteria
 
 **Specification date:** October 13, 2026  
-**Strategy:** Buying calls with **120–150 days to expiration (4–5 months)**, not traditional 1–2 year LEAPS.
+**Strategy:** Buying calls with the **farthest available viable expiration, preferably at least two calendar years**, with liquidity and delta checks. This supersedes the original120–150 DTE preference.
 
 > Find a fundamentally sound stock in a healthy bullish trend, ideally undergoing a controlled pullback toward rising support, showing early reversal confirmation, with a reasonably valued call option.
 
@@ -21,7 +21,7 @@ technical-only M4 scanner. See [Milestone 4 scope](../docs/milestone-4.md).
 3. Classify setups: **EMA20 pullback**, **EMA50 pullback**, or **shock/recovery**.
 4. Review SMC confirmation, fundamentals, fair value, news, and catalysts.
 5. Rank the underlying using a **100-point setup score**.
-6. For promising underlyings, evaluate **120–150 DTE calls with delta 0.60–0.75** and a separate option-quality score.
+6. For promising underlyings, evaluate **farthest-expiry calls, preferably at least two years, with delta 0.60–0.75** and a separate option-quality score.
 7. Mark **ENTRY READY** when confirmation and risk conditions are met; otherwise monitor for seven calendar days by default.
 
 ## 2. Universe and liquidity filters
@@ -153,7 +153,7 @@ SMC is initially included under price/volume confirmation to avoid exceeding 100
 | Parameter | Preferred criteria |
 |---|---|
 | Contract | Long call |
-| Days to expiration | **120–150** |
+| Days to expiration | **Farthest viable expiry; preferably at least two years** |
 | Delta | **0.60–0.75** |
 | Bid/ask spread | Tight relative to premium |
 | Open interest | Sufficient for reliable execution |
@@ -225,7 +225,7 @@ Every candidate should include:
 - [ ] Fair-value range and confidence estimated.
 - [ ] Material news/catalyst risk reviewed.
 - [ ] Underlying setup score recorded and explained.
-- [ ] 120–150 DTE, 0.60–0.75 delta call contracts examined.
+- [ ] Farthest viable expiry (preferably at least two years),0.60–0.75 delta call contracts examined.
 - [ ] IV, bid/ask, OI, volume, theta, and breakeven evaluated.
 - [ ] Entry and invalidation conditions specified.
 - [ ] If not ready, seven-day monitoring watch created.
@@ -239,7 +239,7 @@ Every candidate should include:
 - Historical calibration of weights, score bands, and monitoring triggers.
 - How to handle stale/unavailable options and fundamental data.
 
-**Summary:** TradeRadar's long-call scanner seeks high-quality bullish setups at favorable technical entry locations, with momentum/structure confirmation, reasonable underlying valuation, and an appropriately priced 120–150 DTE call. The scanner ranks and monitors opportunities; it does not automatically place trades.
+**Summary:** TradeRadar's long-call scanner seeks high-quality bullish setups at favorable technical entry locations, with momentum/structure confirmation, reasonable underlying valuation, and an appropriately priced long-dated call at the farthest viable available expiry. The scanner ranks and monitors opportunities; it does not automatically place trades.
 
 ---
 
@@ -256,7 +256,7 @@ TradeRadar must support two independent long-call profiles:
 | Profile | Core Long Call | Tactical Long Call |
 |---|---|---|
 | Objective | Multiweek/monthly bullish move | Short-term technical or event-driven move |
-| DTE | 120–150 preferred | Based on expected move timing |
+| DTE | Farthest viable expiry, preferably at least two years | Based on expected move timing |
 | Delta | 0.60–0.75 preferred | No mandatory delta range |
 | Strike | Usually ITM | ITM, ATM, or OTM |
 | Entry | EMA pullback/reversal | Breakout, bounce, recovery, catalyst |
@@ -632,6 +632,6 @@ The four winning examples in the source video are illustrative and do not establ
 | P2 | Event-driven rumor/catalyst setup |
 | P2 | Historical validation and scoring calibration |
 
-**Design requirement:** Preserve the existing 120–150 DTE long-call profile. Add the tactical profile without changing its established defaults.
+**Design requirement:** Preserve the revised core farthest-expiry long-call profile, preferably at least two years. Add the tactical profile without changing its established defaults.
 
 All strategies must remain read-only decision-support tools. No autonomous order execution.

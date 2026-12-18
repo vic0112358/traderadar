@@ -2,6 +2,9 @@
 
 > **For agentic workers:** Implement task by task using scoped delegation or `superpowers:executing-plans`. Checkboxes track implementation; this plan is implemented; numerical defaults remain uncalibrated.
 
+**Current score contract:** LONG_CALL_TIMING_V3; see the implemented timing revision
+for80-point weights and freshness gates. Earlier75-point rules below are historical.
+
 **Source revision:** October 13, 2026, including section15 tactical profiles and scenario-based selection.
 
 **Goal:** Rank core EMA20/EMA50 pullbacks and tactical volume breakouts, first EMA50 bounces and EMA100/EMA200 bounces using local data, with explainable technical scores, thesis drafts and immutable evidence.
@@ -20,7 +23,7 @@
 - Scan never fetches data or silently computes/upgrades missing feature snapshots. Give actionable `data sync` / `features compute` explanations instead.
 - Daily EMAs drive A/B. Optional weekly context never requires weekly EMA outputs.
 - Price above EMA50/200, EMA alignment, oversold momentum and preferred proximity are ranking preferences, not universal gates.
-- Core call preferences remain 120–150 DTE / 0.60–0.75 delta. Tactical profiles must not inherit mandatory delta/DTE ranges. Actual contracts, scenario P&L and option quality remain Milestone 6. No broker execution, news review, full SMC, valuation, scheduling or watch lifecycle in M4.
+- Core call preferences are superseded in Milestone6 by farthest viable expiry (preferably at least two years) /0.60–0.75 delta. Tactical profiles must not inherit mandatory delta/DTE ranges. Actual contracts, scenario P&L and option quality remain Milestone 6. No broker execution, news review, full SMC, valuation, scheduling or watch lifecycle in M4.
 
 ## Proposed v1 decisions
 
@@ -281,3 +284,125 @@ Section15 adds tactical setups without replacing core A/B. This plan includes it
 Scope update: EMA100 and EMA200 daily bounces are included alongside core EMA20/50 and tactical first EMA50 bounce. These longer-period setups do not require firstness or reactivate deferred Shock Recovery.
 
 Implementation: LONG_CALL_TECHNICAL_V1.0.1, shared feature versionTECHNICAL_V1.2.0, migration0005. Full regression checks include real feature-event direction interoperability, finite positive invalidation, coverage/confirmation ranking and dependency+outcome audit identity.
+
+## Implemented revision: expedited SMC and timing
+
+See [the SMC/timing revision](milestone_4_smc_timing_revision.md). Move causal
+EQL/EQH, BOS/CHoCH and sweep/reclaim into a follow-on Milestone4 revision,
+rather than waiting for news intelligence. Add first-confirmation age, ATR
+extension and explicit recovery stages. LONG_CALL_TIMING_V2 now uses80 technical
+points; TECHNICAL_V1.3.1 supplies the evidence. The75-point sections above describe
+the preserved original contract and are superseded for new scans by the linked
+timing revision.
+
+
+## Revision: 52-week eligibility and diversified technical scoring
+
+**Goal:** Apply a mandatory recommendation gate after existing basic/history filters,
+then score qualified pullbacks using RSI, MACD and Bollinger evidence while keeping80 technical points.
+**Architecture:** The scan service computes a52-week gate from full cached daily bars;
+pure setup evaluators consume its saved evidence. Versioned daily/weekly features provide
+causal indicator history; new strategy fingerprints retain all previous observations.
+**Tech stack:** Existing Python/Pydantic/SQLAlchemy/calendar engine; no new dependencies.
+**Spec:** User-approved rules discussed in this session; timing remains40/80 points.
+
+### Global constraints and review focus
+
+- No changes to universe membership, basic eligibility or staged downloads. The new gate
+  runs on tickers already selected by previous filters, before recommendation scoring.
+- Use completed-session close and provider split-adjusted/dividend-unadjusted daily highs.
+  Trailing52 calendar weeks end at the scan session; require all scheduled sessions in that window.
+- Drawdown =100*(high-close)/high; strictly below40% passes; exactly40% and above fails.
+  Missing/incomplete/invalid history is UNKNOWN and cannot yield a recommendation.
+- Missing indicators stay unknown; known unmet conditions earn zero. No future bars,
+  same-time pivots or undated bands may influence past evidence.
+- News20 remains deferred. New contract LONG_CALL_TIMING_V3 / TECHNICAL_V1.4.1;
+  old75/80-point observations remain immutable.
+- Boundary40%, IPO history, missing sessions, recent-event aging, band zero variance,
+  and repeated identical scans must have regression coverage.
+
+### Task1: Post-filter52-week gate
+
+Files: `strategies/eligibility.py`, `strategies/service.py`, `strategies/long_call.py`,
+`strategies/config.py`; tests in `tests/test_strategy_eligibility.py` and service tests.
+Interface: gate accepts full cached bars, expected completed session, market calendar
+and configured maximum drawdown. Output PASS/FAIL/UNKNOWN with high/date, close,
+drawdown, window boundaries and reasons; persist in eligibility_evidence.drawdown_52w.
+
+- [x] Test high100/close60 fails, close60.01 passes, incomplete history unknown,
+  future high ignored, bad latest close unknown and gate applied after earlier filters.
+- [x] Add max_52week_drawdown_pct40 setting and gate; FAIL assessments become NO_SETUP,
+  UNKNOWN become NOT_EVALUABLE. Neither can enter ranked results.
+- [x] Validate corrections change observation evidence; identical scans reuse IDs.
+
+### Task2: Momentum10 split across three indicators
+
+Files: `features/momentum.py`, `strategies/scoring.py`, `strategies/config.py`,
+`features/contracts.py`; targeted momentum and setup tests.
+
+- [x] Persist RSI14 current/previous/two-back; MACD histogram current/previous/two-back
+  and dated MACDline/signalcross evidence on both daily and weekly charts.
+- [x] Core/bounce StochRSI5: recent bullish cross3, K recovery above20 one,
+  K>D and K<80 one. Existing crossover location/age grading stays unchanged.
+- [x] RSI2: strictly increasing over two consecutive candles one; inclusive40–65 one.
+- [x] MACD3: histogram strictly increases for two consecutive candles two, including
+  negative histograms; latest bullish signal crossover age0–1 one.
+- [x] Breakout Stoch5 preserves its rising-K criteria:2.5 risingK,1.5 K>D,1 K<80.
+  RSI/MACD criteria remain shared. Score momentum contributions once, within10.
+- [x] Test real feature/scorer interoperability, warmup/missing versus knownfalse,
+  RSI boundaries and bearish/old crossover rejection.
+
+### Task3: Bollinger pullback location
+
+Files: `features/bollinger.py`, `features/engine.py`, `strategies/scoring.py`;
+`tests/test_bollinger_features.py` and setup tests.
+
+- [x] Calculate20-period close SMA +/-2 population standard deviations, percentB
+  and bandwidth on daily/weekly bars; zero-width bands produce unknown ratios.
+- [x] Pullback location15: EMA proximity6, approachingEMA2, closeaboveEMA2, BB5.
+- [x] BB5: latestclose at/belowmiddle1; touch/pierce datedlowerband and closeinside
+  on one of latesttwo completed candles2; subsequent bullish candle closing above
+  touch candle high/low midpoint2. Same-candle rejection cannot masquerade as later confirmation.
+- [x] Breakouts keep their original15-point location contract; BB is context there,
+  avoiding a lower-band bonus unrelated to the breakout setup.
+- [x] Tests cover precise population variance, dated band values, age0/1 window,
+  strict later follow-through, missing history and prefix replay invariance.
+
+### Task4: Validation and reproducible ranked output
+
+Files: README, configuration/M4 docs, this plan; `.traderadar/` output artifacts.
+
+- [x] Run full pytest, Ruff, strict mypy and package build after integrating agents.
+- [x] Recompute saved indicators for all existing basic-PASS symbols, daily and weekly;
+  scan with weekly context without provider network requests.
+- [x] Preserve the old shortlist; output20 distinct securities ranked by phase,
+  confirmation, coverage and normalized score, with raw80-point score and drawdown.
+- [x] Save CSV summary plus component breakdown for Excel; explain excluded/unknown
+  gate counts and show the new20 in the final response.
+
+Revision validation:318 tests, Ruff, strict mypy, source/wheel build and installed-wheel smoke passed.
+Same-data comparison as of October12,2026 assessed1,707 symbols:1,379 pass the52-weekgate,
+267 fail and61 lack sufficient valid history.688 qualifying setups across472 symbols;
+26 technical confirmations. No scan errors. Top20CSV and componentCSV saved under .traderadar.
+
+
+Freshness-adjusted ranking (FRESHNESS_MULTIPLIER_V1): retain the original
+technical score out of80. With default category weights, quality=100 times
+nonfreshness earned points/60; ranking=quality times(0.40+0.60 times freshness/20).
+Actual category maxima support configured weights. Ranking is unavailable for
+incomplete component evidence; phase, confirmation and coverage remain ordering
+priorities. This changes ordering, not setup detection or historical observations.
+The top20 summary CSV exposes original points, new ranking out of100 and old rank;
+component exports retain categories. Ranking values are not success probabilities.
+
+
+## Planned research follow-ups
+
+The [quant implementation program](quant_research_implementation_plan.md) now
+specifies the next improvements in detail. Data/outcome foundations precede any
+claim that richer geometry/timing, relative-strength/regime context or SMC sequences
+improve this screener. Those signals begin as versioned shadow outputs; the
+current80-point and freshness-multiplier contracts remain frozen controls.
+Contract economics belongs to M6, and portfolio selection is a separate output
+from individual setup ranking. This section links plans only; it does not enable
+new gates, weights, providers, broker actions or scheduled work.
