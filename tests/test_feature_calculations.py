@@ -476,15 +476,20 @@ def test_momentum_event_location_is_frozen_and_unknown_is_explicit() -> None:
 
     dates = [date(2024, 1, 1) + timedelta(days=i) for i in range(7)]
     out = {}
-    event([10., 15., 25., 30., 40., 45., 50.],
-          [12., 14., 20., 25., 30., 35., 40.], dates, "stochrsi_cross", out)
+    event(
+        [10.0, 15.0, 25.0, 30.0, 40.0, 45.0, 50.0],
+        [12.0, 14.0, 20.0, 25.0, 30.0, 35.0, 40.0],
+        dates,
+        "stochrsi_cross",
+        out,
+    )
     assert out["stochrsi_cross_last_location"].value == "OVERSOLD"
     assert out["stochrsi_kd_event"].value["k"] == 15
     assert out["stochrsi_kd_event"].value["age_sessions"] == 5
-    event([20., 20.], [20., 20.], dates[:2], "stochrsi_cross", out)
+    event([20.0, 20.0], [20.0, 20.0], dates[:2], "stochrsi_cross", out)
     assert out["stochrsi_kd_event"].status == "READY"
     assert out["stochrsi_kd_event"].value is None
-    event([None, 20.], [None, 20.], dates[:2], "stochrsi_cross", out)
+    event([None, 20.0], [None, 20.0], dates[:2], "stochrsi_cross", out)
     assert out["stochrsi_kd_event"].status == "WARMUP"
 
 
@@ -522,10 +527,15 @@ def test_context_gap_resets_and_swing_is_confirmed_causally() -> None:
     assert corrected.input_fingerprint != confirmed.input_fingerprint
 
 
-@pytest.mark.parametrize("key,required", [
-    ("rsi14_previous", 16), ("rsi14_previous2", 17),
-    ("macd_histogram_previous", 35), ("macd_histogram_previous2", 36),
-])
+@pytest.mark.parametrize(
+    "key,required",
+    [
+        ("rsi14_previous", 16),
+        ("rsi14_previous2", 17),
+        ("macd_histogram_previous", 35),
+        ("macd_histogram_previous2", 36),
+    ],
+)
 def test_momentum_previous_values_have_causal_warmup(key, required):
     closes = [100 + i + (i % 3) for i in range(required)]
     dates = [date(2026, 1, 1) + timedelta(days=i) for i in range(required)]

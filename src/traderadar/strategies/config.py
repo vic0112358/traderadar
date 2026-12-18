@@ -48,9 +48,7 @@ class LongCallConfig(BaseModel):
     long_ema_outer_distance: float = Field(default=10, gt=0, allow_inf_nan=False)
     pullback_lookback: int = Field(default=10, ge=1)
     pullback_atr_fraction: float = Field(default=0.5, ge=0, allow_inf_nan=False)
-    max_52week_drawdown_pct: float = Field(
-        default=40, gt=0, le=100, allow_inf_nan=False
-    )
+    max_52week_drawdown_pct: float = Field(default=40, gt=0, le=100, allow_inf_nan=False)
     cross_max_age: int = Field(default=5, ge=0)
     freshness_max_age: int = Field(default=2, ge=0)
     freshness_max_extension_atr: float = Field(default=1, ge=0, allow_inf_nan=False)

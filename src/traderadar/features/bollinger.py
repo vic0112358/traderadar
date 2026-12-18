@@ -17,8 +17,12 @@ def bollinger(prices: list[FeatureBar]) -> dict[str, FeatureValue]:
     """
     count = len(prices)
     names = (
-        "bb_middle20", "bb_upper20", "bb_lower20", "bb_percent_b",
-        "bb_bandwidth_pct", "bollinger_pullback",
+        "bb_middle20",
+        "bb_upper20",
+        "bb_lower20",
+        "bb_percent_b",
+        "bb_bandwidth_pct",
+        "bollinger_pullback",
     )
     if count < 20:
         return {name: missing(count, 20) for name in names}
@@ -28,7 +32,7 @@ def bollinger(prices: list[FeatureBar]) -> dict[str, FeatureValue]:
         closes.append(bar.close)
 
     def bands(index: int) -> tuple[float, float, float]:
-        window = closes[index - 19:index + 1]
+        window = closes[index - 19 : index + 1]
         middle = fmean(window)
         deviation = 2 * pstdev(window)
         return middle, middle + deviation, middle - deviation
@@ -41,11 +45,13 @@ def bollinger(prices: list[FeatureBar]) -> dict[str, FeatureValue]:
         "bb_lower20": ready(lower, count, 20),
         "bb_percent_b": (
             ready((close - lower) / (upper - lower), count, 20)
-            if upper > lower else missing(count, 20, "ZERO_RANGE", "UNDEFINED")
+            if upper > lower
+            else missing(count, 20, "ZERO_RANGE", "UNDEFINED")
         ),
         "bb_bandwidth_pct": (
             ready(100 * (upper - lower) / middle, count, 20)
-            if middle != 0 else missing(count, 20, "ZERO_DENOMINATOR", "UNDEFINED")
+            if middle != 0
+            else missing(count, 20, "ZERO_DENOMINATOR", "UNDEFINED")
         ),
     }
     touch_index = None
@@ -63,19 +69,23 @@ def bollinger(prices: list[FeatureBar]) -> dict[str, FeatureValue]:
         confirms = index < count - 1 and close > latest.open and close > midpoint
         if confirms or not follow_through:
             touch_index, touch_midpoint, follow_through = index, midpoint, confirms
-    out["bollinger_pullback"] = ready({
-        "lower_half": close <= middle,
-        "rejection": True if touch_index is not None else None if count == 20 else False,
-        "follow_through": None if count == 20 else follow_through,
-        "touch_session": (
-            prices[touch_index].session_date.isoformat() if touch_index is not None else None
-        ),
-        "touch_age": count - 1 - touch_index if touch_index is not None else None,
-        "touch_midpoint": touch_midpoint,
-        "bands_known": True,
-        "close": close,
-        "middle": middle,
-        "upper": upper,
-        "lower": lower,
-    }, count, 20)
+    out["bollinger_pullback"] = ready(
+        {
+            "lower_half": close <= middle,
+            "rejection": True if touch_index is not None else None if count == 20 else False,
+            "follow_through": None if count == 20 else follow_through,
+            "touch_session": (
+                prices[touch_index].session_date.isoformat() if touch_index is not None else None
+            ),
+            "touch_age": count - 1 - touch_index if touch_index is not None else None,
+            "touch_midpoint": touch_midpoint,
+            "bands_known": True,
+            "close": close,
+            "middle": middle,
+            "upper": upper,
+            "lower": lower,
+        },
+        count,
+        20,
+    )
     return out

@@ -10,11 +10,18 @@ from traderadar.features.contracts import FeatureBar
 
 
 def bars(closes: list[float], *, weekly: bool = False) -> list[FeatureBar]:
-    return [FeatureBar(
-        session_date=date(2024, 1, 5) + timedelta(days=i * (7 if weekly else 1)),
-        open=c, high=c + 0.1, low=c - 0.1, close=c, volume=100,
-        timeframe="1w" if weekly else "1d",
-    ) for i, c in enumerate(closes)]
+    return [
+        FeatureBar(
+            session_date=date(2024, 1, 5) + timedelta(days=i * (7 if weekly else 1)),
+            open=c,
+            high=c + 0.1,
+            low=c - 0.1,
+            close=c,
+            volume=100,
+            timeframe="1w" if weekly else "1d",
+        )
+        for i, c in enumerate(closes)
+    ]
 
 
 def test_population_bands_and_normalized_location() -> None:
@@ -30,9 +37,11 @@ def test_population_bands_and_normalized_location() -> None:
 
 def test_warmup_flat_and_ready_absence() -> None:
     for count in (0, 19):
-        assert all(v.status == "WARMUP" and v.value is None
-                   for v in bollinger(bars([100.] * count)).values())
-    flat = bollinger(bars([100.] * 20))
+        assert all(
+            v.status == "WARMUP" and v.value is None
+            for v in bollinger(bars([100.0] * count)).values()
+        )
+    flat = bollinger(bars([100.0] * 20))
     assert flat["bb_percent_b"].status == "UNDEFINED"
     assert flat["bb_bandwidth_pct"].value == 0
     data = bars([100 + i % 2 for i in range(22)])
@@ -45,8 +54,9 @@ def test_warmup_flat_and_ready_absence() -> None:
 
 @pytest.mark.parametrize("weekly", [False, True])
 def test_touch_follow_through_age_window_and_causality(weekly: bool) -> None:
-    data = bars([99. if i % 2 == 0 else 101. for i in range(19)]
-                + [96., 97., 98.], weekly=weekly)
+    data = bars(
+        [99.0 if i % 2 == 0 else 101.0 for i in range(19)] + [96.0, 97.0, 98.0], weekly=weekly
+    )
     # A varied baseline places 99 inside its own lower band.
     data[19].open = 98
     data[19].close = 99
@@ -73,7 +83,7 @@ def test_touch_follow_through_age_window_and_causality(weekly: bool) -> None:
 
 
 def test_twenty_bars_leave_prior_touch_and_follow_through_unknown() -> None:
-    data = bars([99. if i % 2 == 0 else 101. for i in range(20)])
+    data = bars([99.0 if i % 2 == 0 else 101.0 for i in range(20)])
     out = bollinger(data)
     assert out["bb_lower20"].status == "READY"
     pullback = out["bollinger_pullback"]
@@ -85,7 +95,7 @@ def test_twenty_bars_leave_prior_touch_and_follow_through_unknown() -> None:
 
 
 def test_touch_uses_dated_band_and_requires_close_back_inside() -> None:
-    data = bars([100.] * 19 + [99., 80.])
+    data = bars([100.0] * 19 + [99.0, 80.0])
     data[19].low = 97.8
     # Prior lower band is ~99.514; 99 is outside, so no rejection.
     out = bollinger(data)["bollinger_pullback"].value
@@ -105,11 +115,11 @@ def test_touch_uses_dated_band_and_requires_close_back_inside() -> None:
     assert out["follow_through"] is False
 
 
-@pytest.mark.parametrize("opening,closing", [(99., 99.), (99.1, 99.), (98., 98.4)])
+@pytest.mark.parametrize("opening,closing", [(99.0, 99.0), (99.1, 99.0), (98.0, 98.4)])
 def test_follow_through_requires_bullish_body_and_midpoint(opening: float, closing: float) -> None:
-    data = bars([100.] * 20 + [closing])
+    data = bars([100.0] * 20 + [closing])
     data[19].low, data[19].high = 97, 102
     data[20].open = opening
-    data[20].high = max(opening, closing) + .1
-    data[20].low = min(opening, closing) - .1
+    data[20].high = max(opening, closing) + 0.1
+    data[20].low = min(opening, closing) - 0.1
     assert bollinger(data)["bollinger_pullback"].value["follow_through"] is False

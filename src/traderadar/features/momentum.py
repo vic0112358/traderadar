@@ -41,14 +41,18 @@ def event(
     count = len(series)
     valid = count > 1 and all(v is not None for v in (series[-2], series[-1], other[-2], other[-1]))
     out[name] = ready(current, count) if valid else missing(count, count + 1)
-    evidence: dict[str, Any] | None = {
-        "session": dates[last[0]].isoformat(),
-        "known_at": dates[last[0]].isoformat(),
-        "direction": last[1],
-        "age_sessions": count - 1 - last[0],
-        "k": series[last[0]],
-        "d": other[last[0]],
-    } if last else None
+    evidence: dict[str, Any] | None = (
+        {
+            "session": dates[last[0]].isoformat(),
+            "known_at": dates[last[0]].isoformat(),
+            "direction": last[1],
+            "age_sessions": count - 1 - last[0],
+            "k": series[last[0]],
+            "d": other[last[0]],
+        }
+        if last
+        else None
+    )
     for suffix, value in (
         ("_session", evidence["session"] if evidence else None),
         ("_age", evidence["age_sessions"] if evidence else None),
@@ -58,18 +62,20 @@ def event(
         out[name + suffix] = ready(value, count) if valid else missing(count, count + 1)
     if name == "stochrsi_cross":
         location = (
-            "OVERSOLD" if evidence and max(evidence["k"], evidence["d"]) < 20
-            else "OVERBOUGHT" if evidence and min(evidence["k"], evidence["d"]) > 80
-            else "MIDDLE" if evidence else None
+            "OVERSOLD"
+            if evidence and max(evidence["k"], evidence["d"]) < 20
+            else "OVERBOUGHT"
+            if evidence and min(evidence["k"], evidence["d"]) > 80
+            else "MIDDLE"
+            if evidence
+            else None
         )
         if evidence:
             evidence["location"] = location
         out[name + "_last_location"] = (
             ready(location, count) if valid else missing(count, count + 1)
         )
-        out[name + "_last_values"] = (
-            ready(evidence, count) if valid else missing(count, count + 1)
-        )
+        out[name + "_last_values"] = ready(evidence, count) if valid else missing(count, count + 1)
         out["stochrsi_kd_event"] = out[name + "_event"].model_copy(deep=True)
     if name == "stochrsi_cross20":
         out["stochrsi_k20_event"] = out[name + "_event"].model_copy(deep=True)
@@ -99,9 +105,14 @@ def momentum(closes: list[float], dates: list[date]) -> dict[str, FeatureValue]:
     for offset, suffix in ((1, "previous"), (2, "previous2")):
         required = 15 + offset
         out[f"rsi14_{suffix}"] = (
-            ready(rsi[-1 - offset], n, required,
-                  (max(0, n - required), (13 / 14) ** max(0, n - required)))
-            if n >= required else missing(n, required)
+            ready(
+                rsi[-1 - offset],
+                n,
+                required,
+                (max(0, n - required), (13 / 14) ** max(0, n - required)),
+            )
+            if n >= required
+            else missing(n, required)
         )
     raw: list[float | None] = []
     for i in range(n):
@@ -181,10 +192,17 @@ def momentum(closes: list[float], dates: list[date]) -> dict[str, FeatureValue]:
     for offset, suffix in ((1, "previous"), (2, "previous2")):
         required = 34 + offset
         out[f"macd_histogram_{suffix}"] = (
-            ready(hist[-1 - offset], n, required,
-                  (max(0, n - required), max((25 / 27) ** max(0, n - required),
-                                           0.8 ** max(0, n - required))))
-            if n >= required else missing(n, required)
+            ready(
+                hist[-1 - offset],
+                n,
+                required,
+                (
+                    max(0, n - required),
+                    max((25 / 27) ** max(0, n - required), 0.8 ** max(0, n - required)),
+                ),
+            )
+            if n >= required
+            else missing(n, required)
         )
     event(line, signal, dates, "macd_signal_cross", out)
     event(line, [0.0] * n, dates, "macd_zero_cross", out)

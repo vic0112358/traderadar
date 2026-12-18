@@ -396,21 +396,29 @@ def register_quant_commands(app: typer.Typer, data_app: typer.Typer) -> None:
                 returns: dict[int, Metric]
                 session: date
                 cutoff: datetime
-                minimum_coverage: float = Field(default=.90, ge=0, le=1)
+                minimum_coverage: float = Field(default=0.90, ge=0, le=1)
                 stale_security_ids: frozenset[int] = frozenset()
                 historical: bool = True
 
             data = BreadthInput.model_validate(read_json(file))
             if data.cutoff.tzinfo is None or data.cutoff.utcoffset() is None:
                 raise ValueError("Breadth cutoff must be timezone-aware")
-            result = compute_breadth(**data.model_dump(exclude={"membership", "returns"}),
-                                     membership=data.membership, returns=data.returns)
+            result = compute_breadth(
+                **data.model_dump(exclude={"membership", "returns"}),
+                membership=data.membership,
+                returns=data.returns,
+            )
             ResearchRepository(
                 settings.data_dir / "research", project_root=Path.cwd()
-            ).write_manifest(run_id, {
-                "version": "BREADTH_SHADOW_V1", "input_fingerprint": fingerprint(data),
-                "snapshot": result.model_dump(mode="json"), "baseline_score_effect": 0,
-            })
+            ).write_manifest(
+                run_id,
+                {
+                    "version": "BREADTH_SHADOW_V1",
+                    "input_fingerprint": fingerprint(data),
+                    "snapshot": result.model_dump(mode="json"),
+                    "baseline_score_effect": 0,
+                },
+            )
             return result
 
         command(ctx, run)
@@ -446,9 +454,11 @@ def register_quant_commands(app: typer.Typer, data_app: typer.Typer) -> None:
             data = CalibrationInput.model_validate(read_json(file))
             # Resolve the existing ledger before fitting or creating any artifact.
             with database(settings) as engine, session_scope(engine) as session:
-                registration = session.scalar(select(ValidationTrial).where(
-                    ValidationTrial.trial_id == trial, ValidationTrial.phase == "REGISTERED"
-                ))
+                registration = session.scalar(
+                    select(ValidationTrial).where(
+                        ValidationTrial.trial_id == trial, ValidationTrial.phase == "REGISTERED"
+                    )
+                )
                 if registration is None:
                     raise ValueError("Calibration requires an existing registered ValidationTrial")
                 if fingerprint(registration.payload_json) != registration.spec_hash:
@@ -456,7 +466,10 @@ def register_quant_commands(app: typer.Typer, data_app: typer.Typer) -> None:
                 if datetime.fromisoformat(registration.registered_at) > cutoff:
                     raise ValueError("Trial was not registered at the calibration cutoff")
             return persist_calibration(
-                data.observations, data.protocol, asof=cutoff, trial_id=trial,
+                data.observations,
+                data.protocol,
+                asof=cutoff,
+                trial_id=trial,
                 repository=PortfolioRepository(local_file(settings.project_root)),
             )
 

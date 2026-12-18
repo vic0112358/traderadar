@@ -20,7 +20,7 @@ def bounce_context(
         if target is None:
             continue
         close = float(bar.close)  # type: ignore[arg-type]
-        window = series[max(0, i - 4): i + 1]
+        window = series[max(0, i - 4) : i + 1]
         rising = len(window) == 5 and all(v is not None for v in window)
         rising = rising and slope([float(v) for v in window if v is not None]) > 0
         if episode and (
@@ -40,10 +40,19 @@ def bounce_context(
                 origin = prices[i - config.advance_close_count + 1].session_date.isoformat()
                 known = bar.session_date.isoformat()
                 episode = dict(
-                    active=True, episode_id=f"EMA{period}:{origin}:{known}", origin=origin,
-                    origin_session=origin, known_at=known, armed_index=i, touch_count=0,
-                    touch_session_count=0, cluster_start=None, cluster_end=None,
-                    cluster_index=None, cluster_low=None, cluster_low_session=None,
+                    active=True,
+                    episode_id=f"EMA{period}:{origin}:{known}",
+                    origin=origin,
+                    origin_session=origin,
+                    known_at=known,
+                    armed_index=i,
+                    touch_count=0,
+                    touch_session_count=0,
+                    cluster_start=None,
+                    cluster_end=None,
+                    cluster_index=None,
+                    cluster_low=None,
+                    cluster_low_session=None,
                 )
                 retired = False
                 run = 0
@@ -69,19 +78,32 @@ def bounce_context(
     key = f"ema{period}"
     if episode is None:
         # A retired episode is observable absence; an unarmed cache is unknown history.
-        state = ready(None, count) if retired else missing(
-            count, period + 4 + config.advance_close_count - 1, "EPISODE_HISTORY_UNKNOWN"
+        state = (
+            ready(None, count)
+            if retired
+            else missing(
+                count, period + 4 + config.advance_close_count - 1, "EPISODE_HISTORY_UNKNOWN"
+            )
         )
-        return {name: state.model_copy(deep=True) for name in (
-            key + "_advance_episode", f"bars_since_{key}_touch", key + "_first_retest",
-            key + "_touch_count", key + "_touch_session_count", key + "_bounce_confirmation",
-        )}
+        return {
+            name: state.model_copy(deep=True)
+            for name in (
+                key + "_advance_episode",
+                f"bars_since_{key}_touch",
+                key + "_first_retest",
+                key + "_touch_count",
+                key + "_touch_session_count",
+                key + "_bounce_confirmation",
+            )
+        }
     cluster_index = episode.pop("cluster_index")
     armed_index = episode.pop("armed_index")
     cluster_age = count - 1 - cluster_index if cluster_index is not None else None
     episode.update(
-        age_sessions=count - 1 - armed_index, age=count - 1 - armed_index,
-        cluster_age=cluster_age, first_retest=episode["touch_count"] == 1,
+        age_sessions=count - 1 - armed_index,
+        age=count - 1 - armed_index,
+        cluster_age=cluster_age,
+        first_retest=episode["touch_count"] == 1,
         cluster_number=episode["touch_count"],
         in_reaction_window=cluster_age is not None and cluster_age <= config.reaction_sessions,
         touching=touching,
@@ -119,15 +141,19 @@ def setup_context(
             if prices and values[key].status == "READY" and recovery is not None:
                 out[key + "_bounce_confirmation"] = ready(
                     prices[-1].close > prices[-1].open  # type: ignore[operator]
-                    and prices[-1].close >= values[key].value and recovery, len(prices)
+                    and prices[-1].close >= values[key].value
+                    and recovery,
+                    len(prices),
                 )
             else:
                 out[key + "_bounce_confirmation"] = missing(
                     len(prices), 32, "MOMENTUM_CONFIRMATION_UNKNOWN"
                 )
     confirmed = values.get("confirmed_high")
-    out["prior_swing_high"] = confirmed.model_copy(deep=True) if confirmed else missing(
-        len(prices), config.pivot_left + config.pivot_right + 1
+    out["prior_swing_high"] = (
+        confirmed.model_copy(deep=True)
+        if confirmed
+        else missing(len(prices), config.pivot_left + config.pivot_right + 1)
     )
     if out["prior_swing_high"].value:
         reference = out["prior_swing_high"].value

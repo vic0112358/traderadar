@@ -107,7 +107,11 @@ def fixture(**changes):
         for i in range(20, 0, -1)
     ]
     return StrategyInput(
-        security_id=1, symbol="ABC", signal_session=session, daily=snapshot, bars=bars,
+        security_id=1,
+        symbol="ABC",
+        signal_session=session,
+        daily=snapshot,
+        bars=bars,
         eligibility_evidence={"drawdown_52w": {"status": "PASS"}},
     )
 
@@ -544,13 +548,24 @@ def test_real_timing_feature_recovered_and_extended_are_watch_only(last_close, s
 
 def momentum_components(inputs, *, breakout=False):
     names = {
-        "recent_bullish_cross", "k_recovery_above20", "current_kd_relationship",
-        "k_rising", "k_above_d", "k_below80", "rsi14_rising", "rsi14_healthy_range",
-        "macd_histogram_improving", "recent_bullish_macd_cross",
+        "recent_bullish_cross",
+        "k_recovery_above20",
+        "current_kd_relationship",
+        "k_rising",
+        "k_above_d",
+        "k_below80",
+        "rsi14_rising",
+        "rsi14_healthy_range",
+        "macd_histogram_improving",
+        "recent_bullish_macd_cross",
     }
-    return {c.name: c for c in technical_score(
-        inputs, 20, 3, LongCallConfig(), breakout=breakout, resistance=99
-    ).components if c.name in names}
+    return {
+        c.name: c
+        for c in technical_score(
+            inputs, 20, 3, LongCallConfig(), breakout=breakout, resistance=99
+        ).components
+        if c.name in names
+    }
 
 
 @pytest.mark.parametrize("breakout", [False, True])
@@ -573,11 +588,14 @@ def test_macd_bullish_cross_uses_two_candle_window(age, points):
     assert momentum_components(inputs)["recent_bullish_macd_cross"].earned_points == points
 
 
-@pytest.mark.parametrize("key,component", [
-    ("rsi14_previous2", "rsi14_rising"),
-    ("macd_histogram_previous2", "macd_histogram_improving"),
-    ("macd_signal_cross_event", "recent_bullish_macd_cross"),
-])
+@pytest.mark.parametrize(
+    "key,component",
+    [
+        ("rsi14_previous2", "rsi14_rising"),
+        ("macd_histogram_previous2", "macd_histogram_improving"),
+        ("macd_signal_cross_event", "recent_bullish_macd_cross"),
+    ],
+)
 def test_missing_momentum_history_is_unknown(key, component):
     inputs = fixture()
     del inputs.daily.values[key]
@@ -585,9 +603,9 @@ def test_missing_momentum_history_is_unknown(key, component):
 
 
 def test_two_candle_rises_are_strict_and_macd_known_no_cross_is_zero():
-    components = momentum_components(fixture(
-        rsi14_previous=55, macd_histogram_previous=-0.1, macd_signal_cross_event=None
-    ))
+    components = momentum_components(
+        fixture(rsi14_previous=55, macd_histogram_previous=-0.1, macd_signal_cross_event=None)
+    )
     assert components["rsi14_rising"].earned_points == 0
     assert components["macd_histogram_improving"].earned_points == 0
     assert components["recent_bullish_macd_cross"].earned_points == 0
@@ -604,8 +622,7 @@ def test_actual_momentum_features_interoperate_with_scoring():
     inputs.daily.values.update(momentum(closes, dates))
     components = momentum_components(inputs)
     expected_rsi = [momentum(closes[:n], dates[:n])["rsi14"].value for n in (90, 89, 88)]
-    expected_hist = [momentum(closes[:n], dates[:n])["macd_histogram"].value
-                     for n in (90, 89, 88)]
+    expected_hist = [momentum(closes[:n], dates[:n])["macd_histogram"].value for n in (90, 89, 88)]
     assert components["rsi14_rising"].value == expected_rsi
     assert components["macd_histogram_improving"].value == expected_hist
     assert components["recent_bullish_macd_cross"].available
@@ -622,11 +639,16 @@ def test_bollinger_scores_have_five_point_core_budget_and_no_breakout_reward():
     core = technical_score(inputs, 20, 3, LongCallConfig())
     bb = [c for c in core.components if c.name.startswith("bb_")]
     assert sum(c.maximum for c in bb) == sum(c.earned_points for c in bb) == 5
-    assert not any(c.name.startswith("bb_") for c in technical_score(
-        inputs, 20, 3, LongCallConfig(), breakout=True, resistance=99
-    ).components)
+    assert not any(
+        c.name.startswith("bb_")
+        for c in technical_score(
+            inputs, 20, 3, LongCallConfig(), breakout=True, resistance=99
+        ).components
+    )
     inputs.daily.values["bollinger_pullback"].value = {
-        "lower_half": None, "rejection": None, "follow_through": None,
+        "lower_half": None,
+        "rejection": None,
+        "follow_through": None,
     }
     unknown = technical_score(inputs, 20, 3, LongCallConfig())
     assert unknown.available_max == 75
@@ -636,21 +658,32 @@ def test_bollinger_scores_have_five_point_core_budget_and_no_breakout_reward():
 def test_actual_bollinger_features_interoperate_with_core_score():
     from traderadar.features.bollinger import bollinger
 
-    candles = [FeatureBar(
-        session_date=date(2026, 1, 1) + timedelta(days=i),
-        open=100, high=103, low=97, close=98 if i % 2 else 102, volume=100,
-    ) for i in range(21)]
+    candles = [
+        FeatureBar(
+            session_date=date(2026, 1, 1) + timedelta(days=i),
+            open=100,
+            high=103,
+            low=97,
+            close=98 if i % 2 else 102,
+            volume=100,
+        )
+        for i in range(21)
+    ]
     candles[-2] = candles[-2].model_copy(update={"low": 96, "high": 100, "close": 99})
     candles[-1] = candles[-1].model_copy(update={"open": 98, "close": 99})
     inputs = fixture()
     inputs.daily.values.update(bollinger(candles))
-    components = {c.name: c for c in technical_score(
-        inputs, 20, 3, LongCallConfig()
-    ).components if c.name.startswith("bb_")}
+    components = {
+        c.name: c
+        for c in technical_score(inputs, 20, 3, LongCallConfig()).components
+        if c.name.startswith("bb_")
+    }
     assert components["bb_lower_band_rejection"].earned_points == 2
     assert components["bb_follow_through"].earned_points == 2
     assert components["bb_lower_half"].earned_points == 1
     inputs.daily.values.update(bollinger(candles[:19]))
-    assert all(c.earned_points is None for c in technical_score(
-        inputs, 20, 3, LongCallConfig()
-    ).components if c.name.startswith("bb_"))
+    assert all(
+        c.earned_points is None
+        for c in technical_score(inputs, 20, 3, LongCallConfig()).components
+        if c.name.startswith("bb_")
+    )
