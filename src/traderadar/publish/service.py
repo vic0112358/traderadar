@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from traderadar.config import Settings
 from traderadar.db.database import create_db_engine, session_scope
@@ -28,7 +29,8 @@ def _scan_provider() -> str:
 
     from traderadar.strategies.service import LongCallScanService
 
-    return inspect.signature(LongCallScanService).parameters["provider"].default
+    provider: str = inspect.signature(LongCallScanService).parameters["provider"].default
+    return provider
 
 
 @dataclass
@@ -40,7 +42,7 @@ class PublishResult:
     build_dir: Path
 
 
-def _watch_states(session) -> dict[tuple[int, str], str]:
+def _watch_states(session: Session) -> dict[tuple[int, str], str]:
     from traderadar.db.models import StrategyCandidate
     from traderadar.watches.models import Watch
 
@@ -55,7 +57,7 @@ def _watch_states(session) -> dict[tuple[int, str], str]:
     return states
 
 
-def _company_names(session) -> dict[int, str]:
+def _company_names(session: Session) -> dict[int, str]:
     """Stored names of active universe members, keyed by security id (first non-empty wins)."""
     from traderadar.db.models import Security, UniverseMembership
 
@@ -67,7 +69,7 @@ def _company_names(session) -> dict[int, str]:
     )
     names: dict[int, str] = {}
     for security_id, name in session.execute(query):
-        if name.strip():
+        if name and name.strip():
             names.setdefault(security_id, name)
     return names
 

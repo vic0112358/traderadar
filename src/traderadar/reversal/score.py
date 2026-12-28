@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 
 from traderadar.reversal.dataset import SignalRow
 from traderadar.reversal.fit import WeightModel, predict
@@ -15,7 +16,9 @@ def candidate_score(model: WeightModel, signals: dict[str, float | None]) -> flo
     return predict(model, row)
 
 
-def ranking_key(config: LongCallConfig, v3_key: tuple, v4_score: float | None) -> tuple:
+def ranking_key(
+    config: LongCallConfig, v3_key: tuple[Any, ...], v4_score: float | None
+) -> tuple[Any, ...]:
     if not config.reversal_adopted:
         return v3_key
     return (-(v4_score if v4_score is not None else float("-inf")),) + v3_key

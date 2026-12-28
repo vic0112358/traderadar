@@ -12,6 +12,8 @@ from traderadar.features.payload_codec import decode_payload, encode_payload
 
 def payload_of(row: FeatureObservation) -> dict[str, Any]:
     """Decode the compressed payload column."""
+    if row.payload_z is None:
+        raise ValueError(f"Feature snapshot {row.id} has no compressed payload")
     return decode_payload(row.payload_z)
 
 

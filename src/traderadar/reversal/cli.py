@@ -10,8 +10,10 @@ import json
 from datetime import date
 
 import typer
+from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
+from traderadar.config import Settings
 from traderadar.db.database import create_db_engine, database_status, session_scope
 from traderadar.errors import ConfigurationError, DatabaseError, TradeRadarError
 
@@ -25,7 +27,7 @@ def _parse_date(value: str, name: str) -> date:
         raise ConfigurationError(f"{name} must be an ISO date (YYYY-MM-DD)") from exc
 
 
-def _open_engine(ctx: typer.Context, start: str, end: str):  # noqa: ANN202
+def _open_engine(ctx: typer.Context, start: str, end: str) -> tuple[Settings, date, date, Engine]:
     from traderadar.cli import _settings
 
     first, last = _parse_date(start, "--start"), _parse_date(end, "--end")

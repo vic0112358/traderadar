@@ -67,8 +67,8 @@ class ChartSeries:
     dates: list[str] = field(default_factory=list)
     series: dict[str, list[float | None]] = field(default_factory=dict)
     smc_bias: str | None = None
-    smc_markers: list[dict] = field(default_factory=list)  # {time, kind, direction}
-    smc_lines: list[dict] = field(default_factory=list)  # {kind, start, end, price}
+    smc_markers: list[dict[str, Any]] = field(default_factory=list)  # {time, kind, direction}
+    smc_lines: list[dict[str, Any]] = field(default_factory=list)  # {kind, start, end, price}
 
 
 def window_start(end: date, months: int = 6) -> date:
@@ -110,7 +110,7 @@ def _numeric(entry: Any, key: str = "") -> float | None:
     return float(value)
 
 
-def _ready_list(values: dict[str, Any], key: str) -> list[dict]:
+def _ready_list(values: dict[str, Any], key: str) -> list[dict[str, Any]]:
     entry = values.get(key)
     if not isinstance(entry, dict) or entry.get("status") != "READY":
         return []
@@ -118,7 +118,7 @@ def _ready_list(values: dict[str, Any], key: str) -> list[dict]:
     return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
 
 
-def _collect_smc(values: dict[str, Any], result: ChartSeries, seen: set[tuple]) -> None:
+def _collect_smc(values: dict[str, Any], result: ChartSeries, seen: set[tuple[Any, ...]]) -> None:
     """Events are cumulative per snapshot: keep each once, on its own event_session bar."""
     dates = set(result.dates)
     first = result.dates[0] if result.dates else ""
@@ -144,10 +144,15 @@ def _collect_smc(values: dict[str, Any], result: ChartSeries, seen: set[tuple]) 
         origin = ev.get("origin_session")
         end = ev.get("event_session") or ev.get("known_at")
         price = ev.get("price")
-        ident = ("eq", ev.get("source_id"), end)
-        if ident in seen or end not in dates or not origin or not isinstance(price, (int, float)):
+        eq_ident = ("eq", ev.get("source_id"), end)
+        if (
+            eq_ident in seen
+            or end not in dates
+            or not origin
+            or not isinstance(price, (int, float))
+        ):
             continue
-        seen.add(ident)
+        seen.add(eq_ident)
         result.smc_lines.append(
             {
                 "kind": ev.get("event_type") or "EQ",
@@ -165,7 +170,7 @@ def build_series(snapshots: list[tuple[date, dict[str, Any]]]) -> ChartSeries:
         dates=[day.isoformat() for day, _ in ordered],
         series={key: [] for key in SERIES_KEYS},
     )
-    seen: set[tuple] = set()
+    seen: set[tuple[Any, ...]] = set()
     for _, payload in ordered:
         values = payload.get("values") or {}
         bias = values.get(SMC_BIAS_KEY)

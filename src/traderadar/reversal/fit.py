@@ -99,22 +99,15 @@ def ridge_fit(rows: list[SignalRow], *, horizon: int, alpha: float = 1.0) -> Wei
     k = len(SIGNAL_NAMES)
     means: dict[str, float] = {}
     scales: dict[str, float] = {}
+    variances: dict[str, float] = {}
     for name in SIGNAL_NAMES:
         col = [float(r.signals[name]) for r, _ in used]  # type: ignore[arg-type]
         mean = sum(col) / n
-        std = sqrt(sum((v - mean) ** 2 for v in col) / n)
+        variances[name] = sum((v - mean) ** 2 for v in col) / n
+        std = sqrt(variances[name])
         means[name] = mean
         scales[name] = std if std > 1e-12 else 1.0
-    constant = {
-        name
-        for name in SIGNAL_NAMES
-        if sum(
-            (float(r.signals[name]) - means[name]) ** 2
-            for r, _ in used  # type: ignore[arg-type]
-        )
-        / n
-        <= 1e-24
-    }
+    constant = {name for name in SIGNAL_NAMES if variances[name] <= 1e-24}
     x = [
         [
             0.0 if name in constant else (float(r.signals[name]) - means[name]) / scales[name]  # type: ignore[arg-type]

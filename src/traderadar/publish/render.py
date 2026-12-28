@@ -7,6 +7,7 @@ from dataclasses import asdict
 from html import escape
 from pathlib import Path
 from string import Template
+from typing import Any
 
 from traderadar.publish import ASSET_DIR
 from traderadar.publish.charts import (
@@ -65,14 +66,14 @@ SMC_LEGEND = (
 CANDLE_UP, CANDLE_DOWN = "#26a69a", "#ef5350"
 
 
-def _layout() -> dict[str, dict]:
+def _layout() -> dict[str, dict[str, Any]]:
     """Pane per key: 0 price, 1 volume/risk, 2 RSI, 3 MACD. Non-price scales overlay."""
-    layout: dict[str, dict] = {}
+    layout: dict[str, dict[str, Any]] = {}
     for gi, (group, keys) in enumerate(SERIES_GROUPS.items()):
         for key in keys:
             if group == "Price and volume":
                 continue
-            entry: dict = {"pane": 0, "scale": None, "hist": False, "style": 0}
+            entry: dict[str, Any] = {"pane": 0, "scale": None, "hist": False, "style": 0}
             if group == "Bollinger":
                 entry["style"] = LINE_STYLE_DOTTED
             if group == "Entry timing":  # solid reference, dashed invalidation, dotted target
@@ -162,7 +163,7 @@ def _value_text(value: object) -> str:
     return f"{value:g}"
 
 
-def _kv_html(values: dict, empty: str) -> str:
+def _kv_html(values: dict[str, Any], empty: str) -> str:
     if not values:
         return f"<p>{escape(empty)}</p>"
     body = "".join(
@@ -216,12 +217,12 @@ def _nav_html(prev: str | None, nxt: str | None) -> str:
     return f'<nav class="ticker-nav">{left} {right}</nav>'
 
 
-def _smc_payload(series: ChartSeries) -> dict:
+def _smc_payload(series: ChartSeries) -> dict[str, Any]:
     """Markers (BOS/CHoCH/SWEEP) and horizontal lines (EQH/EQL/break level) with styling."""
     markers = []
     for m in sorted(series.smc_markers, key=lambda m: m["time"]):
         kind, direction = m["kind"], m.get("direction")
-        color = SMC_STYLE.get(kind, SMC_STYLE["BOS"]).get(direction, "#607d8b")
+        color = SMC_STYLE.get(kind, SMC_STYLE["BOS"]).get(direction or "", "#607d8b")
         bullish = direction == "BULLISH"
         markers.append(
             {

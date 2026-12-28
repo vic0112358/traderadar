@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 from traderadar.publish.charts import ChartSeries, chart_filename
 from traderadar.reports.contracts import ScanManifest
@@ -54,9 +55,9 @@ class DayRow:
     chart_path: str | None
     company: str | None = None
     company_full: str | None = None
-    components: list[dict] = field(default_factory=list)
-    entry_timing: dict = field(default_factory=dict)
-    levels: dict = field(default_factory=dict)
+    components: list[dict[str, Any]] = field(default_factory=list)
+    entry_timing: dict[str, Any] = field(default_factory=dict)
+    levels: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass

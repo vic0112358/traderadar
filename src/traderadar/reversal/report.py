@@ -90,9 +90,9 @@ def evaluate(rows: list[SignalRow], model: WeightModel) -> dict[str, Any]:
     per_signal: dict[str, dict[str, Any]] = {}
     for name in SIGNAL_NAMES:
         singles = [
-            (r, (r.signals[name] - model.means[name]) / model.scales[name])
+            (r, (value - model.means[name]) / model.scales[name])
             for r, _ in scored
-            if r.signals.get(name) is not None
+            if (value := r.signals.get(name)) is not None
         ]
         top_single = _top_decile(singles)
         picked = [float(_fwd(r, horizon)) for r in top_single]  # type: ignore[arg-type]
