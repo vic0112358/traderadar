@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Append today's "LEAPS Universe" Robinhood scan to robinhood_screens.tsv after the close.
+"""Append today's "LEAPS Universe" Robinhood scan to robinhood_screens.tsv after the close,
+then commit that file and push it to origin/main.
 
 Run by the launchd agent com.traderadar.robinhood-screens. Usage:
   update_screens.py            normal run (skips holidays, before the close, or if already done)
-  update_screens.py --dry-run  fetch and validate now, write nothing
+  update_screens.py --dry-run  fetch and validate now, write, commit and push nothing
 Claude CLI is used only to reach the Robinhood connector, and may call only two read-only
 scan tools. Tickers come from the raw tool results, never from text written by the model.
 """
@@ -32,6 +33,7 @@ SCAN_ID = "af52be0a-47ad-4c10-af01-6781fe0d6bd0"
 TITLE = "LEAPS Universe"
 PREFIX = "mcp__claude_ai_Robinhood__"
 ROW_CAP = 200  # Robinhood returns at most this many rows per call
+COMMIT_PREFIX = "chore(robinhood): record screens for"
 MAX_DRIFT = 5  # names that may enter/leave the live scan between calls
 
 D30 = 'candlePeriod="1d", candleCount=30, session="all"'
@@ -233,6 +235,38 @@ def write_row(day: str, tickers: list[str]) -> None:
         raise
 
 
+def git(*args: str) -> str:
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes"}
+    proc = subprocess.run(
+        ["git", "-C", str(HERE), *args], capture_output=True, text=True, timeout=120, env=env
+    )
+    if proc.returncode:
+        raise Failure(f"git {args[0]}: {(proc.stderr or proc.stdout).strip()[-300:]}")
+    return proc.stdout.strip()
+
+
+def publish(day: str) -> None:
+    """Commit the TSV alone and push it; refuse to push anyone's other local commits."""
+    branch = git("rev-parse", "--abbrev-ref", "HEAD")
+    if branch != "main":
+        raise Failure(f"row saved but not committed: repo is on {branch!r}, not main")
+    if git("status", "--porcelain", "--", TSV.name):
+        git("add", "--", TSV.name)
+        git("commit", "--quiet", "-m", f"{COMMIT_PREFIX} {day}", "--only", "--", TSV.name)
+        log(f"committed {git('rev-parse', '--short', 'HEAD')}")
+    git("fetch", "--quiet", "origin", "main")
+    pending = git("log", "--format=%s", "origin/main..HEAD").splitlines()
+    if not pending:
+        return
+    other = [x for x in pending if not x.startswith(COMMIT_PREFIX)]
+    if other:
+        raise Failure(f"committed but not pushed: other unpushed commits on main: {other}")
+    if git("rev-list", "--count", "HEAD..origin/main") != "0":
+        raise Failure("committed but not pushed: origin/main has newer commits, pull first")
+    git("push", "--quiet", "origin", "HEAD:refs/heads/main")
+    log(f"pushed {len(pending)} commit(s) to origin/main")
+
+
 def main() -> int:
     dry = "--dry-run" in sys.argv[1:]
     STATE.mkdir(parents=True, exist_ok=True)
@@ -245,6 +279,7 @@ def main() -> int:
     now = datetime.now(ZoneInfo("America/New_York"))
     day = now.date().isoformat()
     done = STATE / "last_success"
+    recorded = done.exists() and done.read_text().strip() == day
     if not dry:
         cal = xcals.get_calendar("XNYS")
         if not cal.is_session(day):
@@ -253,20 +288,23 @@ def main() -> int:
         if now < cal.session_close(day):
             log("market has not closed yet")
             return 0
-        if done.exists() and done.read_text().strip() == day:
-            log(f"{day} already recorded")
-            return 0
     try:
+        if recorded and not dry:
+            log(f"{day} already recorded")
+            publish(day)  # retries an earlier failed commit or push
+            return 0
         tickers = combine(fetch())
         if dry:
             TSV.read_text()
             with tempfile.TemporaryFile(dir=HERE):
                 pass
+            git("push", "--dry-run", "--quiet", "origin", "HEAD:refs/heads/main")
             log(f"dry run OK: {len(tickers)} tickers, {','.join(tickers[:8])}...")
             return 0
         write_row(day, tickers)
         done.write_text(day)
         log(f"wrote {day} with {len(tickers)} tickers")
+        publish(day)
         return 0
     except Exception as exc:  # report every failure; a later run retries
         log(f"FAILED: {type(exc).__name__}: {exc}")
