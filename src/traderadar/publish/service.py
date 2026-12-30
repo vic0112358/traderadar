@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from sqlalchemy import select
@@ -10,7 +13,15 @@ from sqlalchemy.orm import Session
 
 from traderadar.config import Settings
 from traderadar.db.database import create_db_engine, session_scope
-from traderadar.publish.charts import ChartSeries, chart_filename, load_chart_series
+from traderadar.features.contracts import FeatureBar, FeatureConfig
+from traderadar.features.service import FeatureService
+from traderadar.market.calendar import NYSECalendar
+from traderadar.publish.charts import (
+    ChartSeries,
+    chart_filename,
+    compute_chart_series,
+    load_chart_series,
+)
 from traderadar.publish.git import (
     PublishError,
     _run_ok,
@@ -74,6 +85,20 @@ def _company_names(session: Session) -> dict[int, str]:
     return names
 
 
+def _compute_all(
+    bars: dict[int, list[FeatureBar]], config: FeatureConfig, end: date
+) -> dict[int, ChartSeries]:
+    """Compute each security's series; larger scans use worker processes (CPU-bound work)."""
+    workers = min(len(bars), 8, max(1, (os.cpu_count() or 1) - 2))
+    if workers < 2 or len(bars) < 4:
+        return {sid: compute_chart_series(b, config, end) for sid, b in bars.items()}
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        futures = {
+            sid: pool.submit(compute_chart_series, b, config, end) for sid, b in bars.items()
+        }
+        return {sid: future.result() for sid, future in futures.items()}
+
+
 def publish_scan(
     settings: Settings,
     scan_id: str,
@@ -90,23 +115,36 @@ def publish_scan(
         raise PublishError(f"label {label!r} has no letters or digits")
     folder = f"{day}-{slug}" if slug else day
 
+    from traderadar.cli import _technical_config
+
     provider = _scan_provider()
+    end = manifest.expected_session
+    ranked = [c for group in report.ranked_candidates.values() for c in group]
     engine = create_db_engine(settings.database_path, settings.busy_timeout_ms)
     try:
         with session_scope(engine) as session:
             watch_states = _watch_states(session)
             names = _company_names(session)
-            charts: dict[tuple[int, str], ChartSeries] = {}
-            for candidates in report.ranked_candidates.values():
-                for c in candidates:
-                    series = load_chart_series(
-                        session, c.security_id, provider, manifest.expected_session
-                    )
-                    if series.dates:
-                        charts[(c.security_id, c.setup.value)] = series
-
+            features = FeatureService(
+                lambda: session_scope(engine), NYSECalendar(), provider=provider
+            )
+            by_security: dict[int, ChartSeries] = {}
+            bars: dict[int, list[FeatureBar]] = {}
+            for sid in {c.security_id for c in ranked}:
+                cached = features._bars(session, sid, end)
+                if cached:
+                    bars[sid] = cached
+                else:
+                    by_security[sid] = load_chart_series(session, sid, provider, end)
     finally:
         engine.dispose()
+
+    by_security.update(_compute_all(bars, _technical_config(settings), end))
+    charts = {
+        (c.security_id, c.setup.value): by_security[c.security_id]
+        for c in ranked
+        if by_security[c.security_id].dates
+    }
 
     model = build_day_model(report, manifest, watch_states, charts, names)
     model.label = slug or None
@@ -114,8 +152,7 @@ def publish_scan(
         build_dir = build_dir / folder
     by_path = {
         f"charts/{chart_filename(c.symbol, c.setup.value)}": charts[(c.security_id, c.setup.value)]
-        for candidates in report.ranked_candidates.values()
-        for c in candidates
+        for c in ranked
         if (c.security_id, c.setup.value) in charts
     }
 

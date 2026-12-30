@@ -7,8 +7,9 @@ from test_publish_model import candidate, manifest, report
 
 from traderadar.config import Settings
 from traderadar.db.database import create_db_engine, session_scope, upgrade_database
-from traderadar.db.models import FeatureObservation, Security, UniverseMembership
+from traderadar.db.models import DailyPrice, FeatureObservation, Security, UniverseMembership
 from traderadar.features.payload_codec import encode_payload
+from traderadar.market.calendar import NYSECalendar
 from traderadar.publish.charts import chart_filename
 from traderadar.publish.model import DISCLAIMER
 from traderadar.publish.service import _scan_provider, publish_scan
@@ -104,3 +105,44 @@ def test_publish_scan_builds_a_complete_local_site(
     assert '"ema200": [null, null]' in warmup_page  # WARMUP is a gap, not a zero line
     ready_page = (build / rows[1]["chart_path"]).read_text()
     assert '"ema200": [100.0, 100.0]' in ready_page
+
+
+def test_charts_include_sessions_without_saved_snapshots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Default feature runs save only the latest session; charts must still show every bar."""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    database = data_dir / "cache.db"
+    _seed(database)  # saved snapshots only for October 14 and 15
+    days = NYSECalendar().sessions(date(2026, 9, 1), date(2026, 10, 15))
+    engine = create_db_engine(database)
+    with session_scope(engine) as session:
+        for i, day in enumerate(days):
+            session.add(
+                DailyPrice(
+                    security_id=1,
+                    date=day,
+                    provider=_scan_provider(),
+                    open=100.0 + i,
+                    high=102.0 + i,
+                    low=99.0 + i,
+                    close=101.0 + i,
+                    volume=1000,
+                    fetched_at="2026-10-15T22:00:00-04:00",
+                )
+            )
+    engine.dispose()
+    settings = Settings(project_root=tmp_path, data_dir=data_dir, database_path=database)
+    ranked = {"CORE": [candidate(1, "AAA")]}
+    monkeypatch.setattr(
+        "traderadar.publish.service.load_scan", lambda d, s: (manifest(), report(ranked))
+    )
+
+    build = tmp_path / "build"
+    publish_scan(settings, "scan-1", build, push=False, repo=tmp_path / "unused")
+
+    (chart,) = json.loads((build / "data.json").read_text())["charts"].values()
+    assert chart["dates"] == [day.isoformat() for day in days]
+    assert chart["series"]["close"] == [101.0 + i for i in range(len(days))]
+    assert chart["series"]["ema20"][-1] is not None

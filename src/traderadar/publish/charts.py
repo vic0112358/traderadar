@@ -1,4 +1,4 @@
-"""Chart series built from stored feature snapshots (no recomputation)."""
+"""Chart series computed in memory from cached daily bars, one point per bar."""
 
 import calendar
 import re
@@ -10,7 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from traderadar.db.models import FeatureObservation
+from traderadar.features.contracts import FeatureBar, FeatureConfig
+from traderadar.features.engine import compute_series
 from traderadar.features.repository import payload_of
+from traderadar.market.calendar import NYSECalendar
 
 ENTRY_TIMING_KEYS = (
     "ema20_entry_timing",
@@ -187,7 +190,24 @@ def build_series(snapshots: list[tuple[date, dict[str, Any]]]) -> ChartSeries:
     return result
 
 
+def compute_chart_series(bars: list[FeatureBar], config: FeatureConfig, end: date) -> ChartSeries:
+    """Every bar in the window, with indicators computed from the full cached history.
+
+    Saved snapshots are not enough: default feature runs keep only the latest session, so
+    a chart drawn from them skips every session on which no run happened.
+    """
+    start = window_start(end)
+    snapshots = compute_series(
+        bars,
+        config.model_copy(update={"timeframe": "1d"}),
+        calendar=NYSECalendar(),
+        output_dates={b.session_date for b in bars if start <= b.session_date <= end},
+    )
+    return build_series([(s.session_date, s.model_dump(mode="json")) for s in snapshots])
+
+
 def load_chart_series(session: Session, security_id: int, provider: str, end: date) -> ChartSeries:
+    """Series from saved snapshots; only for securities that have no cached bars."""
     rows = session.scalars(
         select(FeatureObservation)
         .where(

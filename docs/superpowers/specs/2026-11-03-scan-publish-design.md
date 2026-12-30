@@ -18,7 +18,9 @@ six months with indicators and the setup's score breakdown.
 
 ## Non-goals
 
-- No recomputation of scores or features at publish time.
+- No recomputation of scores at publish time. Chart indicators are computed in
+  memory from cached daily bars, because saved feature snapshots cover only the
+  sessions on which `features compute` ran; nothing is written to the database.
 - No hosting of the database or raw bars on the site.
 - No publish-time scheduling, notifications, or account features.
 - No change to scoring, ranking, or the scan itself.
@@ -30,9 +32,9 @@ six months with indicators and the setup's score breakdown.
    writes a static site into a local build directory.
 3. The publisher pushes the build directory to the `gh-pages` branch.
 
-The publisher only reads stored data. Charts show exactly the bars and
-features the scan scored, so a published page can always be reproduced from
-its `scan_id`.
+The publisher only reads stored data. Scores come from the saved scan. Charts
+show every cached bar in the window, so a page rebuilt after a price revision
+(split or dividend adjustment) shows the revised bars.
 
 ## Output layout
 
